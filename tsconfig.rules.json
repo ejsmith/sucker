@@ -19,6 +19,7 @@
     "src/multiplayer/heldDice.ts",
     "src/multiplayer/jab.ts",
     "src/multiplayer/localDevelopment.ts",
+    "src/multiplayer/nextTurnGames.ts",
     "src/monitoring/errorPolicy.ts",
     "src/network/actionRequestStatus.ts",
     "src/network/slowActionReport.ts",
