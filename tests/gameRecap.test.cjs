@@ -197,3 +197,62 @@ test('a game with no turns has no swings', () => {
   assert.equal(recap.leadChanges, 0);
   assert.equal(recap.biggestLead, null);
 });
+
+test('a Sucker Deal is named whether or not it rolled first', () => {
+  const spent = (id, turnIndex, extra) => ({
+    ...turn(id, turnIndex, 'alice', 'largeStraight', 0),
+    dice: [1, 1, 2, 3, 5],
+    extra_rolls: 2,
+    mulligans: 0,
+    roll_count: 4,
+    ...extra,
+  });
+  const deal = (turns) => buildGameRecap({ actions: [], players, turns }).players[0].tokens.biggestSplurge.dealt;
+
+  assert.equal(deal([spent('t1', 1, { scratched: true })]), true);
+  assert.equal(deal([spent('t1', 1, { scratched: false })]), false);
+  // Recaps from before the flag can only tell a Deal that never rolled.
+  assert.equal(deal([spent('t1', 1, { roll_count: 0 })]), true);
+  assert.equal(deal([spent('t1', 1, {})]), false);
+});
+
+test('spend totals stay unknown while any turn lacks a spend record', () => {
+  const spent = (id, turnIndex, extraRolls, extra = {}) => ({
+    ...turn(id, turnIndex, 'alice', 'chance', 20, extra.status),
+    extra_rolls: extraRolls,
+    mulligans: extraRolls === null ? null : 0,
+    roll_count: 4,
+  });
+  const tokens = (turns) => buildGameRecap({ actions: [], players, turns }).players[0].tokens;
+
+  assert.deepEqual(tokens([spent('t1', 1, 2), spent('t2', 2, 0)]).bought, { points: 20, tokens: 2 });
+  // A turn underway when spend tracking shipped, or a Mulligan of an older one.
+  const partial = tokens([spent('t1', 1, 2), spent('t2', 2, null)]);
+  assert.equal(partial.bought, null);
+  assert.equal(partial.biggestSplurge, null);
+  assert.equal(tokens([spent('t1', 1, null, { status: 'mulliganed' }), spent('t2', 2, 1)]).bought, null);
+});
+
+test('punch tokens come from the punches alone, old and new', () => {
+  const [alice] = buildGameRecap({
+    actions: [
+      // Older punches name their target as turnId and may lack landed or tokenCost.
+      { action_type: 'sucker_punch', actor_id: 'alice', payload: { turnId: 't2' } },
+      { action_type: 'sucker_punch', actor_id: 'alice', payload: { isCounterPunch: true, landed: false } },
+      { action_type: 'sucker_punch', actor_id: 'alice', payload: { landed: true, tokenCost: 1, targetTurnId: 't3' } },
+      // The retired Sucker Blocker cost tokens, but not on punches.
+      { action_type: 'sucker_blocker', actor_id: 'alice', payload: {} },
+    ],
+    players,
+    turns: [turn('t2', 2, 'bob', 'sucker', 50), turn('t3', 3, 'bob', 'chance', 21)],
+  }).players;
+
+  assert.deepEqual(alice.punches, {
+    biggestHit: { category: 'sucker', score: 50 },
+    counterpunchesLanded: 0,
+    landed: 2,
+    thrown: 3,
+  });
+  assert.equal(alice.tokens.punches, 3 + 2 + 1);
+  assert.equal(alice.tokens.spent, 3 + 2 + 1 + 3);
+});

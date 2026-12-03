@@ -1412,7 +1412,6 @@ export function MultiplayerLobby({
             opponentOverallStats={completedGameStats?.opponentOverall ?? null}
             opponentScore={totalScore(opponent.scorecard)}
             opponentStats={completedGameStats?.opponent ?? null}
-            playerStatsTarget={null}
             stats={completedGameStats?.mine ?? null}
             statsKind="headToHead"
           />

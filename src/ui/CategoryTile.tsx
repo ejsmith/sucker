@@ -10,6 +10,15 @@ const gameFontBlack = 'Inter_900Black';
 const gameMaxFontSizeMultiplier = 1.2;
 
 export const upperCategories: ScoreCategory[] = ['ones', 'twos', 'threes', 'fours', 'fives', 'sixes'];
+export const lowerCategories: ScoreCategory[] = [
+  'threeOfAKind',
+  'fourOfAKind',
+  'fullHouse',
+  'smallStraight',
+  'largeStraight',
+  'sucker',
+  'chance',
+];
 
 // A score box's red category tile, as drawn on the game screen. Sized by the
 // surrounding GameLayoutContext.

@@ -8,7 +8,7 @@ import {
 } from '../../shared/game';
 
 // A scored turn and what it cost. Dice are null when the turn never rolled. A
-// Sucker Deal sacrificed the box (and earned a token) instead of rolling; a
+// Sucker Deal sacrificed the box for a token, before or after rolling; a
 // punched turn's score was wiped afterward.
 export type SpentTurn = {
   category: ScoreCategory;
@@ -33,7 +33,7 @@ export function describeTurnSpend(turn: SpentTurn, subject?: string): string | n
 
 function describeForReveal(turn: SpentTurn, spend: TurnSpend, tokens: number) {
   const amount = formatTokens(tokens);
-  if (turn.dealt) return `Spent ${amount}, then took a Sucker Deal.`;
+  if (turn.dealt) return `Burned ${amount}, then took a Sucker Deal.`;
   if (turn.score === 0) return `Burned ${amount} for nothing.`;
   if (turn.dice && isSuckerRoll(turn.dice)) return `Spent ${amount} and rolled a Sucker!`;
   return `Spent ${amount} on ${formatPurchases(spend)}.`;
@@ -42,7 +42,7 @@ function describeForReveal(turn: SpentTurn, spend: TurnSpend, tokens: number) {
 function describeForRecap(turn: SpentTurn, subject: string, tokens: number) {
   const amount = formatTokens(tokens);
   const box = categoryLabels[turn.category];
-  if (turn.dealt) return `${subject} spent ${amount}, then took a Sucker Deal on ${box}.`;
+  if (turn.dealt) return `${subject} burned ${amount}, then took a Sucker Deal on ${box}.`;
   if (turn.score === 0) return `${subject} burned ${amount} for a 0 on ${box}.`;
   if (turn.dice && isSuckerRoll(turn.dice)) return `${subject} spent ${amount} and rolled a Sucker for ${turn.score}!`;
   return `${subject} spent ${amount} for ${turn.score} on ${box}.`;

@@ -162,6 +162,7 @@ export type Database = {
           roll_count: number;
           rolled_sucker: boolean;
           score: number;
+          scratched: boolean;
           status: 'submitted' | 'punched' | 'blocked' | 'mulliganed' | 'finalized';
           turn_index: number;
         };
@@ -178,6 +179,7 @@ export type Database = {
           roll_count: number;
           rolled_sucker?: boolean;
           score: number;
+          scratched?: boolean;
           status?: 'submitted' | 'punched' | 'blocked' | 'mulliganed' | 'finalized';
           turn_index: number;
         };

@@ -96,6 +96,9 @@ create table public.turns (
   -- the Mulligans that replayed it. Null on turns from before this was kept.
   extra_rolls integer check (extra_rolls >= 0),
   mulligans integer check (mulligans >= 0),
+  -- A Sucker Deal: the box was sacrificed for a token, before or after
+  -- rolling, rather than scored.
+  scratched boolean not null default false,
   unique (game_id, turn_index)
 );
 
@@ -2283,7 +2286,7 @@ begin
 end;
 $$;
 
-revoke all on function public.get_leaderboard(text, integer) from public;
+revoke all on function public.get_leaderboard(text, integer) from public, anon;
 grant execute on function public.get_leaderboard(text, integer) to authenticated;
 
 -- Hidden players appear on no board, so they have no rankings.
@@ -2516,6 +2519,7 @@ begin
             'player_id', turn.player_id,
             'roll_count', turn.roll_count,
             'score', turn.score,
+            'scratched', turn.scratched,
             'status', turn.status,
             'turn_index', turn.turn_index
           )
@@ -2558,7 +2562,7 @@ begin
 end;
 $$;
 
-revoke all on function public.get_game_recap(uuid) from public;
+revoke all on function public.get_game_recap(uuid) from public, anon;
 grant execute on function public.get_game_recap(uuid) to authenticated;
 
 create or replace function public.claim_push_token(

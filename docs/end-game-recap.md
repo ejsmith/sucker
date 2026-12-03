@@ -8,8 +8,10 @@ forfeits keep the plain Game Over panel.
 
 - **Game Over panel.** The title says the result and margin ("You won by 4!",
   "You lost by 4."). Each score card shows the rating change, and the winner's
-  card is gold. The recap parts wait until the server has finished the game, so
-  the final move's own feats and rating are in it. Then:
+  card is gold. The recap parts are there from the moment the panel opens, so
+  its buttons never change under a finger, but they load only once the server
+  has finished the game, so the final move's own feats and rating are in it.
+  Then:
   - Highlights: up to three feats or defeats as a badge, the feat name, and
     the owner with the description. Feats that tell the story of the result
     (Blowout, Buzzer Beater, Comeback Kid…) lead and quick trivia (Blitz)
@@ -47,7 +49,8 @@ forfeits keep the plain Game Over panel.
     gold), and rating change, then the result ("You won by 142!", "Bob won by
     9.", "Bob rage quit.") and date. Tapping a player opens their profile; back
     returns to the game on the same tab. Tapping the player whose profile you
-    came from goes back to that profile instead of stacking a copy.
+    came from shows that profile without loading a copy; back still returns
+    to the game. You are "You" on the card when you played.
   - Tabs. **Scorecard**: the game screen's own category tiles with both
     players' boxes, the better score in each row in gold, a +50 badge on
     Sucker bonuses, the upper bonus (or progress toward 63), and the totals.
@@ -85,8 +88,8 @@ forfeits keep the plain Game Over panel.
 - **Timeouts get nothing.** A game forfeited by inactivity has no final
   scores or game feats, so its Game Over panel shows no recap and it takes no
   parting shots. Both kinds of forfeit still open as a Game Recap page later.
-- **No time limit.** Shots stay available while the game is in a player's list.
-  A shot puts the game back in the recipient's list only within the 7 days
+- **No time limit.** A player can speak any time: from the game while it is in
+  their list, or later from Completed Games. A shot puts the game back in the recipient's list only within the 7 days
   after it ended, like any unseen result; after that it arrives as a push.
 - Each line clears the recipient's `result_seen_at`, so the game returns to
   their list, and sends them a push.
@@ -112,21 +115,28 @@ Over panel itself never scrolls; the numbers live on the recap page.
 
 `get_leaderboard` returns a `game_id` on the score boards: the first game in
 which the player reached their best score, under the same rules as the board
-(no forfeits; this week only on This Week).
+(no forfeits; this week only on This Week). Removing a game from your list
+only tidies the list: the boards still link to it.
 
 ## Turn Spend
 
 Every turn records what it cost: `turns.extra_rolls` and `turns.mulligans`
-(null on turns from before this). `state.turnSpend` counts purchases during the
+(null on turns from before this, and on a turn that had already bought Extra
+Rolls when this shipped). `turns.scratched` marks a Sucker Deal, before or
+after rolling; the migration fills it in for older turns from their scratch
+actions. `state.turnSpend` counts purchases during the
 turn and clears when it is scored. Mulliganing a scored turn carries its spend
 into the replay, so the mulliganed row is skipped; a punched turn's spend
-bought nothing.
+bought nothing. While any of a player's turns lacks a spend record, the recap
+leaves out their paid-turn points and priciest turn rather than show part of
+the story. The Punches row counts punches only, not the retired Sucker Blocker.
 
 - **Turn reveal.** Under "<name> played <score> on <box>", a second line when
   the turn cost tokens. It states facts, never what the player was going for:
-  "Burned 5 tokens for nothing." (scored 0), "Spent 3 tokens, then took a
-  Sucker Deal." (which earns a token, so it isn't nothing), "Spent 5 tokens and
-  rolled a Sucker!", or "Spent 5 tokens on 2 Extra Rolls and a Mulligan."
+  "Burned 5 tokens for nothing." (scored 0), "Burned 3 tokens, then took a
+  Sucker Deal." (before or after rolling; it names the Deal, which paid a
+  token back), "Spent 5 tokens and rolled a Sucker!", or "Spent 5 tokens on 2
+  Extra Rolls and a Mulligan."
 - **Tale of the Tape.** Token rows count tokens, with what they paid for under
   them ("2 used", "3 thrown"). **Paid-turn points** are points from turns that
   cost tokens, with what those turns cost; a punched turn's tokens count but
@@ -153,10 +163,11 @@ bought nothing.
 - `shared/partingShots.ts` is mirrored into `supabase/functions/_shared`;
   `tests/partingShots.test.cjs` keeps the copies in step.
 - `src/ui/GameRecap.tsx` renders the recap; `src/multiplayer/gameRecap.ts`
-  loads it once per finished game. During the game's own Game Over, parting
+  loads it, through `useGameRecap`, which Game Over and the Game Recap page
+  share, with a small in-session cache. `src/game/recapHighlights.ts` picks
+  the Game Over highlights. During the game's own Game Over, parting
   shots come from the live game, so new ones appear without a reload.
 
 ## Possible Follow-Ups
 
 - A "Feat unlocked" toast on the move that earns an instant feat.
-- A parting-shot preview on the games-list row.

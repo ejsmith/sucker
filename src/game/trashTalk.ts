@@ -1,5 +1,5 @@
 import { categoryLabels, toScoreCategory, type GameState } from '../../shared/game';
-import type { GameRecapTurn } from '../../shared/gameRecap';
+import { isSuckerDeal, type GameRecapTurn } from '../../shared/gameRecap';
 import { getPartingShotText } from '../../shared/partingShots';
 import { getRageQuitReplyText } from '../../shared/rageQuit';
 import { taunts, type TauntId, type TauntScenario } from '../../shared/taunts';
@@ -96,7 +96,7 @@ function describeTauntMoment(taunt: TrashTalkTaunt, turns: GameRecapTurn[]) {
       ? landed
         ? 'after landing a Sucker Punch'
         : 'after a missed Sucker Punch'
-      : turn.roll_count === 0
+      : isSuckerDeal(turn)
         ? `after a Sucker Deal on ${box}`
         : `after ${turn.score} on ${box}`;
   return `Round ${round} · ${moment}`;

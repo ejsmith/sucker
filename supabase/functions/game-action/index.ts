@@ -1719,18 +1719,22 @@ async function scoreRemoteTurn(
       ? rankedPlayers[0]
       : null;
 
+  // A turn already underway when spend tracking shipped may have bought Extra
+  // Rolls it has no record of; its spend stays unknown rather than 0.
+  const spend = state.turnSpend ?? ((state.extraRollsAvailable ?? 0) > 0 ? null : { extraRolls: 0, mulligans: 0 });
   const turn = {
     id: crypto.randomUUID(),
     category,
     dice: state.dice,
-    extra_rolls: state.turnSpend?.extraRolls ?? 0,
+    extra_rolls: spend?.extraRolls ?? null,
     game_id: gameId,
     held: turnHeld,
-    mulligans: state.turnSpend?.mulligans ?? 0,
+    mulligans: spend?.mulligans ?? null,
     player_id: actorId,
     roll_count: state.rollNumber,
     rolled_sucker: rolledSucker,
     score: turnScore,
+    scratched: scratch,
     status: complete ? 'finalized' : 'submitted',
     turn_index: turnIndex,
   };

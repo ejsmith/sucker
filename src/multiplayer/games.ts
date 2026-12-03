@@ -63,21 +63,18 @@ export class PendingMultiplayerActionError extends Error {
 export async function listMyGames() {
   const session = await getCurrentSession();
   if (!session) throw new Error('Sign in to refresh your games.');
-  const [
-    { data: activeGames, error: activeError },
-    { data: recentCompletedGames, error: completedError },
-    unseenGameIds,
-  ] = await Promise.all([
-    supabase.from('games').select('*').neq('status', 'complete').order('updated_at', { ascending: false }),
-    supabase
-      .from('games')
-      .select('*')
-      .eq('status', 'complete')
-      .order('completed_at', { ascending: false, nullsFirst: false })
-      .order('updated_at', { ascending: false })
-      .limit(25),
-    loadUnseenGameIds(),
-  ]);
+  const [{ data: activeGames, error: activeError }, { data: recentCompletedGames, error: completedError }, unseenGameIds] =
+    await Promise.all([
+      supabase.from('games').select('*').neq('status', 'complete').order('updated_at', { ascending: false }),
+      supabase
+        .from('games')
+        .select('*')
+        .eq('status', 'complete')
+        .order('completed_at', { ascending: false, nullsFirst: false })
+        .order('updated_at', { ascending: false })
+        .limit(25),
+      loadUnseenGameIds(),
+    ]);
 
   if (activeError) {
     throw activeError;
@@ -920,6 +917,8 @@ function toRemoteTurnRow(row: TurnRow): RemoteTurnRow {
     player_id: row.player_id,
     roll_count: row.roll_count,
     score: row.score,
+    // A turn that never rolled can only have been a Sucker Deal.
+    scratched: row.scratched === true || row.roll_count === 0,
     spend:
       row.extra_rolls == null || row.mulligans == null
         ? null

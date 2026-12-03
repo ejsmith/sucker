@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -12,7 +12,6 @@ import {
   Text,
   View,
   type StyleProp,
-  type ViewStyle,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -37,6 +36,7 @@ import {
   suckerTokenCosts,
   toggleHold,
   totalScore,
+  upperBonusTarget,
   upperSectionBaseScore,
 } from './src/game';
 import {
@@ -130,13 +130,14 @@ import { focusAccessibilityTarget } from './src/ui/accessibilityFocus';
 import { RulesDialog } from './src/ui/RulesDialog';
 import { DieFace } from './src/ui/DieFace';
 import { createBoxShadowStyle, usesLegacyAndroidShadowFallback } from './src/ui/boxShadow';
-import { CategoryTileFace, upperCategories } from './src/ui/CategoryTile';
+import { CategoryTileFace, lowerCategories, upperCategories } from './src/ui/CategoryTile';
 import { GameLayoutContext, useGameLayout } from './src/ui/gameLayoutContext';
 import { rageQuitRematchCooldownMs, RageQuitDialog } from './src/ui/RageQuit';
 import { getTableFlipBoardStyle, getTableFlipTrayStyle, runTableFlip, TableFlipDebris } from './src/ui/TableFlip';
 import { getRageQuitReplyText, rageQuitReplies, type RageQuitReplyId } from './shared/rageQuit';
 import { getPartingShotHand, type PartingShotLineId } from './shared/partingShots';
-import { loadGameRecap, type RemoteGameRecap } from './src/multiplayer/gameRecap';
+import { useGameRecap } from './src/multiplayer/useGameRecap';
+import { describeGameResult } from './src/game/gameResult';
 import { GameOverHighlights, LastWord, PartingShotSheet, RatingChange, RecapPage } from './src/ui/GameRecap';
 import { useHaptics } from './src/haptics/HapticsProvider';
 import { bonusVisualColors } from './src/ui/bonusVisuals';
@@ -288,7 +289,6 @@ type RemoteActionHandlers = {
   onTaunt: (tauntId: TauntId) => Promise<ReturnType<typeof createGame> | null>;
   onRageQuit: () => Promise<ReturnType<typeof createGame> | null>;
   onRageQuitReply: (replyId: RageQuitReplyId) => Promise<ReturnType<typeof createGame> | null>;
-  onLoadRecap: () => Promise<RemoteGameRecap>;
   onPartingShot: (lineId: PartingShotLineId) => Promise<ReturnType<typeof createGame> | null>;
 };
 type RemoteGameRequest = {
@@ -304,15 +304,6 @@ type NextTurnPrompt = {
 };
 let remoteGameRequestId = 0;
 const playerNames = ['You', 'Computer'];
-const lowerCategories: ScoreCategory[] = [
-  'threeOfAKind',
-  'fourOfAKind',
-  'fullHouse',
-  'smallStraight',
-  'largeStraight',
-  'sucker',
-  'chance',
-];
 
 const suckerGameBannerImage = require('./assets/sucker-game-header-clean.png');
 const gameFontBlack = 'Inter_900Black';
@@ -355,7 +346,6 @@ const backSwipeMinimumMove = 18;
 const backSwipeVelocity = 0.45;
 const nextTurnDialogDelayMs = 1000;
 const nextTurnListRefreshMs = 5000;
-const upperBonusTarget = 63;
 const bonusValueColor = bonusVisualColors.face;
 const bonusFlashColor = bonusVisualColors.flash;
 const awardedBonusColor = bonusVisualColors.awarded;
@@ -1241,7 +1231,6 @@ export function RemoteGameScreen({
     onRageQuit: () => runRemoteAction(() => rageQuitRemoteGame(remoteGame.id), { showNextTurns: false }),
     onRageQuitReply: (replyId) =>
       runRemoteAction(() => replyToRemoteRageQuit(remoteGame.id, replyId), { showNextTurns: false }),
-    onLoadRecap: () => loadGameRecap(remoteGame.id),
     onPartingShot: (lineId) =>
       runRemoteAction(() => sendRemotePartingShot(remoteGame.id, lineId), { showNextTurns: false }),
   };
@@ -1417,12 +1406,6 @@ export function LocalGameScreen({
   const [partingShotSheetGameId, setPartingShotSheetGameId] = useState<string | null>(null);
   const [recapPageGameId, setRecapPageGameId] = useState<string | null>(null);
   const [partingShotFailed, setPartingShotFailed] = useState(false);
-  const [recapAttempt, setRecapAttempt] = useState(0);
-  const [gameRecap, setGameRecap] = useState<{
-    failed: boolean;
-    gameId: string;
-    recap: RemoteGameRecap | null;
-  } | null>(null);
   // Rage-quit games end with the table flipped away. Each device watches it once.
   const [tableFlip, setTableFlip] = useState<{ gameId: string; status: 'checking' | 'flipping' | 'done' } | null>(null);
   const [rematchUnlockAt, setRematchUnlockAt] = useState<number | null>(null);
@@ -1707,11 +1690,7 @@ export function LocalGameScreen({
       ? didITimeOut
         ? 'Out of time.'
         : 'You win!'
-      : winnerId === homePlayer.id
-        ? `You won by ${homeScore - opponentScore}!`
-        : winnerId
-          ? `You lost by ${opponentScore - homeScore}.`
-          : 'Tie game!';
+      : describeGameResult({ game, nameOf: () => opponentPlayer.name, viewerId: homePlayer.id });
   const isTableFlipped = Boolean(isRemoteGame && rageQuit);
   const rageQuitter = rageQuit ? game.players.find((player) => player.id === rageQuit.playerId) : undefined;
   const rematchLockSeconds = !didIRageQuit
@@ -1736,38 +1715,20 @@ export function LocalGameScreen({
   // and rating. Forfeits end without final scores or game feats, so they get
   // no recap.
   const isRemoteGameFinished = isRemoteGame && remoteStatus === 'complete';
-  const recapGameId = isRemoteGameFinished && gameOverVisible && !rageQuit && !timedOut ? game.id : null;
-  const loadRecap = useRef(remoteHandlers?.onLoadRecap);
-  // Declared before the effect that reads it, so it updates first.
-  useEffect(() => {
-    loadRecap.current = remoteHandlers?.onLoadRecap;
-  }, [remoteHandlers?.onLoadRecap]);
+  // Played-out online games show the recap from the moment Game Over opens, so
+  // its buttons don't change under the player's finger when the server catches up.
+  const showRecap = Boolean(isRemoteGame && gameOverVisible && !rageQuit && !timedOut);
+  const recapGameId = showRecap && isRemoteGameFinished ? game.id : null;
   const partingShotHand = isRemoteGameFinished && myProfileId ? getPartingShotHand(game, myProfileId) : null;
-  const showRecap = Boolean(recapGameId);
   const isRecapOverlayOpen =
     showRecap && (recapPageGameId === game.id || (Boolean(partingShotHand) && partingShotSheetGameId === game.id));
-  const currentRecap = gameRecap?.gameId === game.id ? gameRecap.recap : null;
-  const recapFailed = Boolean(gameRecap?.gameId === game.id && gameRecap.failed);
-
-  // Feats and results are written with the game-ending move, so one read per
-  // finished game is enough. Parting shots arrive with the game itself.
-  useEffect(() => {
-    if (!recapGameId || !loadRecap.current) return;
-    let isCurrent = true;
-    setGameRecap({ failed: false, gameId: recapGameId, recap: null });
-    loadRecap.current().then(
-      (recap) => {
-        if (isCurrent) setGameRecap({ failed: false, gameId: recapGameId, recap });
-      },
-      (error: unknown) => {
-        console.warn('Unable to load the game recap', error);
-        if (isCurrent) setGameRecap({ failed: true, gameId: recapGameId, recap: null });
-      },
-    );
-    return () => {
-      isCurrent = false;
-    };
-  }, [recapAttempt, recapGameId]);
+  // Feats and results are written with the game-ending move, so one read each
+  // time Game Over opens is enough. Parting shots arrive with the game itself.
+  const {
+    failed: recapFailed,
+    recap: currentRecap,
+    retry: retryRecap,
+  } = useGameRecap(isRemoteGame && remoteHandlers ? recapGameId : null);
 
   useEffect(() => {
     if (!rageQuitGameId) {
@@ -2990,7 +2951,7 @@ export function LocalGameScreen({
       scoreId: `remote-score-${turn.id}`,
       spendText: describeTurnSpend({
         category: turn.category,
-        dealt: turn.roll_count === 0,
+        dealt: turn.scratched,
         dice: turn.roll_count > 0 ? turn.dice : null,
         score: turn.score,
         spend: turn.spend,
@@ -3370,7 +3331,8 @@ export function LocalGameScreen({
       return;
     }
     // The button that opened the sheet is gone, so land on the line just sent.
-    closePartingShotSheet(lastWordsRef);
+    // A web heading can't take focus, so web goes to the Recap button beside it.
+    closePartingShotSheet(Platform.OS === 'web' ? gameOverRecapButtonRef : lastWordsRef);
   }
 
   async function handleRematch() {
@@ -4647,10 +4609,11 @@ export function LocalGameScreen({
                         source={suckerTokenImage}
                         style={[styles.opponentTurnRevealSpendToken, gameLayout.styles.opponentTurnRevealSpendToken]}
                       />
+                      {/* Web can't shrink text to fit, so long lines wrap. */}
                       <Text
                         adjustsFontSizeToFit
                         maxFontSizeMultiplier={gameMaxFontSizeMultiplier}
-                        numberOfLines={1}
+                        numberOfLines={2}
                         style={[styles.opponentTurnRevealSpend, gameLayout.styles.opponentTurnRevealSpend]}
                         testID="opponent-turn-reveal-spend"
                       >
@@ -5074,7 +5037,7 @@ export function LocalGameScreen({
                       home={homePlayer}
                       maxShown={3}
                       onOpenRecap={() => setRecapPageGameId(game.id)}
-                      onRetry={() => setRecapAttempt((attempt) => attempt + 1)}
+                      onRetry={retryRecap}
                       opponent={opponentPlayer}
                       recap={currentRecap}
                       recapFailed={recapFailed}
@@ -5157,7 +5120,7 @@ export function LocalGameScreen({
                   homeScore={homeScore}
                   onClose={closeRecapPage}
                   onOpenStats={() => handleOpenStats('gameOver')}
-                  onRetry={() => setRecapAttempt((attempt) => attempt + 1)}
+                  onRetry={retryRecap}
                   opponent={opponentPlayer}
                   opponentScore={opponentScore}
                   recap={currentRecap}

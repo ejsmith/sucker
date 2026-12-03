@@ -60,10 +60,14 @@ test('the turn reveal says what the tokens bought, never what they were for', ()
   assert.equal(describeTurnSpend(turn('chance', 28, 2, 1)), 'Spent 5 tokens on 2 Extra Rolls and a Mulligan.');
   assert.equal(describeTurnSpend(turn('chance', 28, 1, 0)), 'Spent 1 token on an Extra Roll.');
   assert.equal(describeTurnSpend(turn('chance', 28, 0, 2)), 'Spent 6 tokens on 2 Mulligans.');
-  // A Sucker Deal earns a token; it isn't nothing.
+  // A Sucker Deal says so, whether it came before rolling or after.
   assert.equal(
     describeTurnSpend({ ...turn('largeStraight', 0, 0, 1), dealt: true, dice: null }),
-    'Spent 3 tokens, then took a Sucker Deal.',
+    'Burned 3 tokens, then took a Sucker Deal.',
+  );
+  assert.equal(
+    describeTurnSpend({ ...turn('largeStraight', 0, 2, 0), dealt: true }),
+    'Burned 2 tokens, then took a Sucker Deal.',
   );
 });
 
@@ -84,7 +88,7 @@ test('the recap tells each splurge with its result', () => {
   assert.equal(describeTurnSpend(turn('chance', 28, 2, 1), 'You'), 'You spent 5 tokens for 28 on Chance.');
   assert.equal(
     describeTurnSpend({ ...turn('largeStraight', 0, 0, 1), dealt: true, dice: null }, 'Bob'),
-    'Bob spent 3 tokens, then took a Sucker Deal on Large straight.',
+    'Bob burned 3 tokens, then took a Sucker Deal on Large straight.',
   );
   // A punched turn's score was wiped; the line says so.
   assert.equal(

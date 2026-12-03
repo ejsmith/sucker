@@ -1,11 +1,12 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import {
   categoryLabels,
   getWinnerId,
-  scoreCategories,
   totalScore,
   upperBonus,
+  upperBonusPoints,
+  upperBonusTarget,
   upperSectionBaseScore,
   type GameState,
   type Player,
@@ -13,9 +14,9 @@ import {
 } from '../../shared/game';
 import { describeGameResult } from '../game/gameResult';
 import { buildTrashTalk } from '../game/trashTalk';
-import { reportError } from '../monitoring/exceptionless';
-import { loadGameRecap, type RecapProfile, type RemoteGameRecap } from '../multiplayer/gameRecap';
-import { CategoryTileFace, upperCategories } from './CategoryTile';
+import { type RecapProfile, type RemoteGameRecap } from '../multiplayer/gameRecap';
+import { useGameRecap } from '../multiplayer/useGameRecap';
+import { CategoryTileFace, lowerCategories, upperCategories } from './CategoryTile';
 import { RatingChange, RecapTape, TrashTalkLog } from './GameRecap';
 import { createGameLayout, gameDesignWidth, gameMinimumContentHeight } from './gameLayout';
 import { GameLayoutContext } from './gameLayoutContext';
@@ -26,15 +27,10 @@ const maxFontSizeMultiplier = 1.2;
 const black = 'Inter_900Black';
 const extraBold = 'Inter_800ExtraBold';
 const unit = (value: number) => value;
-const lowerCategories = scoreCategories.filter((category) => !upperCategories.includes(category));
 // The scorecard's tiles at the game screen's smallest scale.
 const scorecardLayout = createGameLayout(gameDesignWidth * 0.75, gameMinimumContentHeight * 0.75);
 
 export type PastGameTab = 'scorecard' | 'recap' | 'talk';
-
-// Finished games barely change (only last words arrive later), so a game seen
-// earlier this session shows at once while a fresh copy loads.
-const recentRecaps = new Map<string, RemoteGameRecap>();
 
 // A finished game, opened from game history, a leaderboard score, or a
 // player's recent games: who won, the final scorecard, the recap numbers, and
@@ -58,13 +54,7 @@ export function PastGameView({
   tab?: PastGameTab;
   viewerId: string | null;
 }) {
-  const [loaded, setLoaded] = useState<{ failed: boolean; gameId: string; recap: RemoteGameRecap | null } | null>(
-    () => {
-      const recap = recentRecaps.get(gameId);
-      return recap ? { failed: false, gameId, recap } : null;
-    },
-  );
-  const [attempt, setAttempt] = useState(0);
+  const { failed, recap, retry } = useGameRecap(gameId);
   const [ownTab, setOwnTab] = useState<PastGameTab>('scorecard');
   const tab = shownTab ?? ownTab;
   const setTab = (next: PastGameTab) => {
@@ -72,42 +62,17 @@ export function PastGameView({
     onTabChange?.(next);
   };
 
-  useEffect(() => {
-    let active = true;
-    loadGameRecap(gameId).then(
-      (recap) => {
-        recentRecaps.set(gameId, recap);
-        if (active) setLoaded({ failed: false, gameId, recap });
-      },
-      (error: unknown) => {
-        void reportError(error, { GameId: gameId, Operation: 'Load past game' });
-        // A copy already on screen beats an error.
-        if (active)
-          setLoaded((shown) =>
-            shown?.recap && shown.gameId === gameId ? shown : { failed: true, gameId, recap: null },
-          );
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [attempt, gameId]);
-
-  const current = loaded?.gameId === gameId ? loaded : null;
-  if (!current?.recap) {
+  if (!recap) {
     return (
       <View style={[styles.card, styles.loading]} testID="past-game-loading">
-        {current?.failed ? (
+        {failed ? (
           <>
             <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={styles.emptyTitle}>
               This game got lost in the mail.
             </Text>
             <Pressable
               accessibilityRole="button"
-              onPress={() => {
-                setLoaded(null);
-                setAttempt((value) => value + 1);
-              }}
+              onPress={retry}
               style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
               testID="past-game-retry"
             >
@@ -128,7 +93,6 @@ export function PastGameView({
     );
   }
 
-  const recap = current.recap;
   const { game } = recap;
   const [first, second] = game.players;
   const homeId = [viewerId, subjectId].find((id) => game.players.some((player) => player.id === id)) ?? first.id;
@@ -195,7 +159,7 @@ export function PastGameView({
         />
       )}
       {tab === 'recap' && (
-        <View style={styles.tape} testID="past-game-recap">
+        <View aria-label="Recap" role="tabpanel" style={styles.tape} testID="past-game-recap">
           {/* The bars below are colored by side; name each side the same way. */}
           <View style={styles.legend}>
             <Text
@@ -224,7 +188,7 @@ export function PastGameView({
         </View>
       )}
       {tab === 'talk' && (
-        <View style={[styles.card, styles.talk]} testID="past-game-talk">
+        <View aria-label="Trash Talk" role="tabpanel" style={[styles.card, styles.talk]} testID="past-game-talk">
           <TrashTalkLog entries={trashTalk} home={home} homeName={homeName} opponentName={opponentName} unit={unit} />
         </View>
       )}
@@ -257,11 +221,12 @@ function Matchup({
       <View style={styles.sides}>
         {[home, opponent].map((player) => {
           const profile = recap.profiles[player.id];
-          const name = profile?.name ?? player.name;
+          const fullName = profile?.name ?? player.name;
+          const name = viewerPlayed && player.id === home.id ? 'You' : fullName;
           const won = winnerId === player.id;
           const content = (
             <>
-              <PlayerAvatar avatarUrl={profile?.avatarUrl ?? null} name={name} size={56} />
+              <PlayerAvatar avatarUrl={profile?.avatarUrl ?? null} name={fullName} size={56} />
               <Text maxFontSizeMultiplier={maxFontSizeMultiplier} numberOfLines={2} style={styles.sideName}>
                 {name}
               </Text>
@@ -271,22 +236,21 @@ function Matchup({
               <RatingChange result={recap.results[player.id]} unit={unit} />
             </>
           );
-          return onOpenPlayer && profile ? (
+          // Stays a button while it can't open (a profile is loading), so
+          // keyboard focus on it isn't lost.
+          return (
             <Pressable
-              accessibilityHint="Opens their profile"
+              accessibilityHint={onOpenPlayer ? 'Opens their profile' : undefined}
               accessibilityLabel={`${name}, ${totalScore(player.scorecard)} points`}
               accessibilityRole="button"
+              disabled={!onOpenPlayer || !profile}
               key={player.id}
-              onPress={() => onOpenPlayer(profile)}
+              onPress={() => profile && onOpenPlayer?.(profile)}
               style={({ pressed }) => [styles.side, pressed && styles.pressed]}
               testID={`past-game-player-${player.id}`}
             >
               {content}
             </Pressable>
-          ) : (
-            <View key={player.id} style={styles.side}>
-              {content}
-            </View>
           );
         })}
       </View>
@@ -300,7 +264,7 @@ function Matchup({
       </Text>
       {completedAt ? (
         <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={styles.date}>
-          {formatDate(completedAt)}
+          {formatGameDate(completedAt)}
         </Text>
       ) : null}
     </View>
@@ -334,7 +298,7 @@ function PastScorecard({
 
   return (
     <GameLayoutContext.Provider value={scorecardLayout}>
-      <View style={[styles.card, styles.scorecard]} testID="past-game-scorecard">
+      <View aria-label="Scorecard" role="tabpanel" style={[styles.card, styles.scorecard]} testID="past-game-scorecard">
         <View style={styles.scoreHeader}>
           <View style={styles.scoreHeaderSpacer} />
           {/* Same order as the matchup above, so the columns stay named after
@@ -368,7 +332,7 @@ function PastScorecard({
               Upper bonus
             </Text>
             <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={styles.rowSubLabel}>
-              63 in the top six earns 35
+              {upperBonusTarget} in the top six earns {upperBonusPoints}
             </Text>
           </View>
           {[home, opponent].map((player) => {
@@ -379,7 +343,7 @@ function PastScorecard({
                   maxFontSizeMultiplier={maxFontSizeMultiplier}
                   style={[styles.cellText, bonus === 0 && styles.small]}
                 >
-                  {bonus > 0 ? `+${bonus}` : `${upperSectionBaseScore(player.scorecard)}/63`}
+                  {bonus > 0 ? `+${bonus}` : `${upperSectionBaseScore(player.scorecard)}/${upperBonusTarget}`}
                 </Text>
               </View>
             );
@@ -431,10 +395,12 @@ function ScoreRow({
 }) {
   const [homeScore, opponentScore] = [home.scorecard[category], opponent.scorecard[category]];
   const format = (value: number | null) => (value === null ? '—' : String(value));
+  const describe = (player: Player, score: number | null) =>
+    `${format(score)}${player.suckerBonusCategories.includes(category) ? ' plus a 50 point Sucker bonus' : ''}`;
 
   return (
     <View
-      accessibilityLabel={`${categoryLabels[category]}: ${homeName} ${format(homeScore)}, ${opponentName} ${format(opponentScore)}`}
+      accessibilityLabel={`${categoryLabels[category]}: ${homeName} ${describe(home, homeScore)}, ${opponentName} ${describe(opponent, opponentScore)}`}
       accessible
       role="group"
       style={styles.scoreRow}
@@ -480,10 +446,10 @@ function ScoreRow({
 
 function describeUpperBonus(player: Player) {
   const bonus = upperBonus(player.scorecard);
-  return bonus > 0 ? `earned ${bonus}` : `${upperSectionBaseScore(player.scorecard)} of 63`;
+  return bonus > 0 ? `earned ${bonus}` : `${upperSectionBaseScore(player.scorecard)} of ${upperBonusTarget}`;
 }
 
-function formatDate(value: string) {
+export function formatGameDate(value: string) {
   return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(
     new Date(value),
   );

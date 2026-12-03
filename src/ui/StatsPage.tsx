@@ -22,7 +22,7 @@ import {
   type PlayerRanking,
 } from '../multiplayer/community';
 import { PlayerFeatsCard, PlayerRankingsCard } from '../multiplayer/CommunityPages';
-import { PastGameView, type PastGameTab } from './PastGame';
+import { formatGameDate, PastGameView, type PastGameTab } from './PastGame';
 import { focusAccessibilityTarget, type AccessibilityTargetRef } from './accessibilityFocus';
 import { BackChevronIcon, CloseIcon } from './ControlIcon';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -441,6 +441,9 @@ function PlayerStatsPage({
   const [community, setCommunity] = useState<PlayerCommunity | null>(null);
   const backButtonRef = useRef<AccessibilityTargetRef | null>(null);
   const playerNavigationPendingRef = useRef(false);
+  // Bumped on every Back, so a profile that finishes loading after the player
+  // left the page that asked for it doesn't open.
+  const navigationRef = useRef(0);
   const visibleProfile =
     activeProfile.id === initialProfile.id ? { ...activeProfile, ...initialProfile } : activeProfile;
 
@@ -513,6 +516,7 @@ function PlayerStatsPage({
 
     setIsLoading(true);
     setMessage(null);
+    const navigation = navigationRef.current;
     const finishNavigation = () => {
       setIsLoading(false);
       requestAnimationFrame(() => {
@@ -522,6 +526,7 @@ function PlayerStatsPage({
     await loadPlayerStatsProfile(player.id, currentUserProfileId, player).then(
       (nextProfile) => {
         finishNavigation();
+        if (navigation !== navigationRef.current) return;
         setRouteStack((stack) => [...stack, { gameTab, games, page, profile: visibleProfile, section, selectedGame }]);
         setActiveProfile(nextProfile);
         setGames([]);
@@ -531,12 +536,22 @@ function PlayerStatsPage({
       },
       (profileError: unknown) => {
         finishNavigation();
+        if (navigation !== navigationRef.current) return;
         setMessage(reportErrorMessage(profileError, 'Unable to load player stats.'));
       },
     );
   }
 
+  // Back from a profile opened off this game returns to the game.
+  function openOwnProfileFromGame() {
+    setRouteStack((stack) => [...stack, { gameTab, games, page, profile: visibleProfile, section, selectedGame }]);
+    setSelectedGame(null);
+    setPage('stats');
+    setSection('stats');
+  }
+
   const goBack = useCallback(() => {
+    navigationRef.current += 1;
     if (page === 'detail') {
       setSelectedGame(null);
       setPage('games');
@@ -676,8 +691,8 @@ function PlayerStatsPage({
               isLoading
                 ? undefined
                 : (player) =>
-                    // This is already their profile; go back to it rather than stack a copy.
-                    player.id === visibleProfile.id ? setPage('stats') : void openPlayer(player)
+                    // This is already their profile; show it rather than load a copy.
+                    player.id === visibleProfile.id ? openOwnProfileFromGame() : void openPlayer(player)
             }
             onTabChange={setGameTab}
             subjectId={visibleProfile.id}
@@ -1258,7 +1273,7 @@ function PlayerGameHistory({
                   numberOfLines={1}
                   style={styles.historyGameDate}
                 >
-                  {formatPlayerGameDate(game.completedAt)}
+                  {formatGameDate(game.completedAt)}
                 </Text>
               </Pressable>
             );
@@ -1281,12 +1296,6 @@ function getPlayerGameResult(game: ProfileRecentGame) {
 function getPlayerGameResultLabel(result: ReturnType<typeof getPlayerGameResult>, isCurrentUser: boolean) {
   if (result === 'Tied') return 'Tie';
   return isCurrentUser ? `You ${result.toLowerCase()}` : result;
-}
-
-function formatPlayerGameDate(value: string) {
-  return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(
-    new Date(value),
-  );
 }
 
 type CategoryRateKey =

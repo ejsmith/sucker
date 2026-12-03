@@ -19,12 +19,14 @@ export type GameRecapTurn = SuckerStatTurn & {
   id: string;
   mulligans?: number | null;
   roll_count?: number;
+  // A Sucker Deal, before or after rolling. Older recaps lack it.
+  scratched?: boolean;
 };
 
 export type ScoredBox = { category: ScoreCategory; score: number };
 
 // The turn a player spent the most Extra Roll and Mulligan tokens on. A
-// Sucker Deal never rolled; a punched turn's score was wiped.
+// Sucker Deal sacrificed its box; a punched turn's score was wiped.
 export type Splurge = ScoredBox & { dealt: boolean; dice: Dice | null; punched: boolean; spend: TurnSpend };
 
 export type PlayerGameRecap = {
@@ -80,6 +82,8 @@ export function buildGameRecap({
       const punches = own.filter((action) => action.action_type === 'sucker_punch');
       const landed = punches.filter((action) => payloadValue(action.payload, 'landed') !== false);
       const stats = calculateSuckerActionStats(actions, player.id);
+      // Tokens on punches, without the retired Sucker Blocker some old games used.
+      const punchTokens = sumPunchTokens(punches);
       const extraRolls = stats.extra_rolls_used * suckerTokenCosts.extraRoll;
       const mulligans = stats.mulligans_used * suckerTokenCosts.mulligan;
       const suckerDeals = own.filter((action) => action.action_type === 'scratch_category').length;
@@ -109,7 +113,7 @@ export function buildGameRecap({
           extraRolls,
           left: player.suckerTokens,
           mulligans,
-          punches: stats.sucker_tokens_spent - extraRolls - mulligans,
+          punches: punchTokens,
           spent: stats.sucker_tokens_spent,
           ...spendOnTurns(turns.filter((turn) => turn.player_id === player.id)),
         },
@@ -153,14 +157,20 @@ function scoreSwings(turns: SuckerStatTurn[], players: Player[]) {
 
 // A Mulligan carries a turn's spend into its replay, so only the replay counts.
 // A punched turn's tokens bought nothing, so it never scores points bought, and
-// it loses a tie for the biggest splurge.
+// it loses a tie for the biggest splurge. Any turn without a spend record (from
+// before spend was kept, or underway when it shipped) leaves the totals unknown.
 function spendOnTurns(turns: GameRecapTurn[]): Pick<PlayerGameRecap['tokens'], 'biggestSplurge' | 'bought'> {
+  if (
+    turns.length === 0 ||
+    turns.some((turn) => typeof turn.extra_rolls !== 'number' || typeof turn.mulligans !== 'number')
+  ) {
+    return { biggestSplurge: null, bought: null };
+  }
   const tracked = turns.flatMap((turn) =>
-    turn.status !== 'mulliganed' && typeof turn.extra_rolls === 'number' && typeof turn.mulligans === 'number'
-      ? [{ spend: { extraRolls: turn.extra_rolls, mulligans: turn.mulligans }, turn }]
+    turn.status !== 'mulliganed'
+      ? [{ spend: { extraRolls: turn.extra_rolls ?? 0, mulligans: turn.mulligans ?? 0 }, turn }]
       : [],
   );
-  if (tracked.length === 0) return { biggestSplurge: null, bought: null };
 
   const paid = tracked.filter(({ spend }) => getTurnSpendTokens(spend) > 0);
   const biggest = paid.reduce<(typeof paid)[number] | null>((top, entry) => {
@@ -174,7 +184,7 @@ function spendOnTurns(turns: GameRecapTurn[]): Pick<PlayerGameRecap['tokens'], '
     biggestSplurge: biggest
       ? {
           category: toScoreCategory(biggest.turn.category),
-          dealt: biggest.turn.roll_count === 0,
+          dealt: isSuckerDeal(biggest.turn),
           dice: biggest.turn.dice && (biggest.turn.roll_count ?? 1) > 0 ? toDice(biggest.turn.dice) : null,
           punched: biggest.turn.status === 'punched',
           score: biggest.turn.score,
@@ -186,6 +196,25 @@ function spendOnTurns(turns: GameRecapTurn[]): Pick<PlayerGameRecap['tokens'], '
       tokens: paid.reduce((total, { spend }) => total + getTurnSpendTokens(spend), 0),
     },
   };
+}
+
+// Recaps saved before the flag can only tell a Sucker Deal that never rolled.
+export function isSuckerDeal(turn: Pick<GameRecapTurn, 'roll_count' | 'scratched'>) {
+  return turn.scratched ?? turn.roll_count === 0;
+}
+
+function sumPunchTokens(punches: SuckerStatAction[]) {
+  return punches.reduce((total, action) => {
+    const tokenCost = payloadValue(action.payload, 'tokenCost');
+    return (
+      total +
+      (tokenCost === 1 || tokenCost === 2 || tokenCost === 3
+        ? tokenCost
+        : payloadValue(action.payload, 'isCounterPunch') === true
+          ? suckerTokenCosts.counterPunch
+          : suckerTokenCosts.suckerPunch)
+    );
+  }, 0);
 }
 
 function highestBox(turns: SuckerStatTurn[]): ScoredBox | null {

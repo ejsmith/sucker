@@ -2,7 +2,8 @@ import { featCatalog, isFeatKey, type FeatDefinition, type FeatKey } from '../..
 import { toGameState, type GameState } from '../../shared/game';
 import { buildGameRecap, type GameRecap, type GameRecapTurn } from '../../shared/gameRecap';
 import type { SuckerStatAction } from '../../shared/stats';
-import { isTauntId, type TauntId, type TauntScenario } from '../../shared/taunts';
+import { isTauntId, type TauntScenario } from '../../shared/taunts';
+import type { TrashTalkTaunt } from '../game/trashTalk';
 import { getSafeAvatarUrl } from './profiles';
 import { supabase } from './supabase';
 
@@ -21,24 +22,14 @@ export type RecapProfile = {
   username: string | null;
 };
 
-// A taunt sent during the game. Its turn is the one it answered: the sender's
-// own turn, or the turn they punched.
-export type RecapTaunt = {
-  actorId: string;
-  createdAt: string;
-  // The moment it answered, as offered when sent.
-  scenario: TauntScenario | null;
-  tauntId: TauntId;
-  turnId: string | null;
-};
-
 export type RemoteGameRecap = GameRecap & {
   completedAt: string | null;
   game: GameState;
   id: string;
   profiles: Record<string, RecapProfile>;
   results: Record<string, PlayerRecapResult>;
-  taunts: RecapTaunt[];
+  // Taunts sent during the game, each with the turn it answered.
+  taunts: TrashTalkTaunt[];
   turns: GameRecapTurn[];
 };
 

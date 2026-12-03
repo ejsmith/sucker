@@ -4,6 +4,7 @@ import { categoryLabels, suckerTokenCosts, type PartingShot, type Player } from 
 import type { PlayerGameRecap, ScoredBox } from '../../shared/gameRecap';
 import { getPartingShotText, type PartingShotLine, type PartingShotLineId } from '../../shared/partingShots';
 import type { TrashTalkEntry } from '../game/trashTalk';
+import { getRecapHighlights } from '../game/recapHighlights';
 import { describeTurnSpend } from '../game/turnSpend';
 import type { PlayerRecapResult, RecapFeat, RemoteGameRecap } from '../multiplayer/gameRecap';
 import { focusAccessibilityTarget, type AccessibilityTargetRef } from './accessibilityFocus';
@@ -65,70 +66,6 @@ function useWebFocusTrap(ref: RefObject<View | null>, enabled = true) {
     document.addEventListener('focusin', keepFocusInside);
     return () => document.removeEventListener('focusin', keepFocusInside);
   }, [enabled, ref]);
-}
-
-type Highlight = RecapFeat & { owner: string; ownerId: string };
-
-// Feats that tell the story of the result lead; quick trivia trails.
-const headlineFeatKeys = new Set([
-  'blowout',
-  'blown_out',
-  'buzzer_beater',
-  'walk_off',
-  'last_gasp',
-  'walked_off',
-  'comeback_kid',
-  'choke_artist',
-  'wire_to_wire',
-  'giant_killer',
-  'banana_peel',
-  'photo_finish',
-  'heartbreaker',
-  'dead_heat',
-  'iron_chin',
-  'glass_jaw',
-]);
-const triviaFeatKeys = new Set(['blitz', 'the_long_game']);
-
-function highlightRank(highlight: Highlight) {
-  return headlineFeatKeys.has(highlight.key) ? 0 : triviaFeatKeys.has(highlight.key) ? 2 : 1;
-}
-
-// The best few things that happened, headline feats first, then yours before
-// theirs and feats before defeats. The opponent gets a slot when they earned
-// anything, so the list is never only about you.
-export function getRecapHighlights(
-  recap: RemoteGameRecap,
-  home: Player,
-  opponent: Player,
-  maxShown: number,
-): Highlight[] {
-  const owned = (player: Player) =>
-    (recap.results[player.id]?.feats ?? []).map((feat) => ({
-      ...feat,
-      owner: player.id === home.id ? 'You' : player.name,
-      ownerId: player.id,
-    }));
-  const all = [...owned(home), ...owned(opponent)];
-  const order = (highlight: Highlight) => [
-    highlightRank(highlight),
-    highlight.ownerId === home.id ? 0 : 1,
-    highlight.tone === 'feat' ? 0 : 1,
-  ];
-  const sorted = all
-    .map((highlight, index) => ({ highlight, index }))
-    .sort((left, right) => {
-      const [a, b] = [order(left.highlight), order(right.highlight)];
-      return a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || left.index - right.index;
-    })
-    .map((entry) => entry.highlight);
-
-  const shown = sorted.slice(0, maxShown);
-  const theirBest = sorted.find((highlight) => highlight.ownerId === opponent.id);
-  if (theirBest && maxShown > 1 && !shown.includes(theirBest)) {
-    shown[shown.length - 1] = theirBest;
-  }
-  return [...shown, ...sorted.filter((highlight) => !shown.includes(highlight))];
 }
 
 // "▲ 20 · 1220" under a Game Over score.

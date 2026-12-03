@@ -259,7 +259,7 @@ export function scratchLocalTurn(game: GameState, category: ScoreCategory): Comp
           },
     scoreAnimation: {
       category,
-      dealt: game.rollNumber === 0,
+      dealt: true,
       dice: game.dice,
       hadSuckerBonus: false,
       score: 0,

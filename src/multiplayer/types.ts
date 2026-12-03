@@ -38,6 +38,8 @@ export type RemoteTurnRow = {
   player_id: string;
   roll_count: number;
   score: number;
+  // A Sucker Deal: the box was sacrificed for a token, before or after rolling.
+  scratched: boolean;
   // What the turn cost, or null on turns from before that was kept.
   spend: TurnSpend | null;
   status: 'submitted' | 'punched' | 'blocked' | 'mulliganed' | 'finalized';

@@ -438,8 +438,12 @@ export function totalScore(scorecard: Scorecard): number {
   return scoreCategories.reduce((total, category) => total + (scorecard[category] ?? 0), 0) + upperBonus(scorecard);
 }
 
+// The top six boxes earn a bonus once they reach the target.
+export const upperBonusTarget = 63;
+export const upperBonusPoints = 35;
+
 export function upperBonus(scorecard: Scorecard): number {
-  return upperSectionBaseScore(scorecard) >= 63 ? 35 : 0;
+  return upperSectionBaseScore(scorecard) >= upperBonusTarget ? upperBonusPoints : 0;
 }
 
 export function upperSectionBaseScore(scorecard: Scorecard): number {

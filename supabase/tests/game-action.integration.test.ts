@@ -1388,7 +1388,7 @@ Deno.test('game-action persists extra roll, mulligan, and sucker punch chance st
   assertString(firstScore.last_turn_id);
   assertPlayerTokens(firstScore, alice.id, startingSuckerTokens - suckerTokenCosts.extraRoll);
   const firstTurn = await loadTurn(firstScore.last_turn_id);
-  assertEquals([firstTurn.extra_rolls, firstTurn.mulligans], [1, 0]);
+  assertEquals([firstTurn.extra_rolls, firstTurn.mulligans, firstTurn.scratched], [1, 0, false]);
   assertEquals(firstScore.state.turnSpend, undefined);
 
   const mulligan = (await invokeGameAction(alice, { gameId: game.id, type: 'mulligan' })).game as GameRow;
@@ -1465,8 +1465,43 @@ Deno.test('game-action persists extra roll, mulligan, and sucker punch chance st
     await invokeGameAction(alice, { category: 'twos', gameId: game.id, held: falseHeld, type: 'scratch_category' })
   ).game as GameRow;
   const dealtTurn = await loadTurn(dealt.last_turn_id);
-  assertEquals([dealtTurn.extra_rolls, dealtTurn.mulligans, dealtTurn.roll_count, dealtTurn.score], [1, 0, 0, 0]);
+  assertEquals(
+    [dealtTurn.extra_rolls, dealtTurn.mulligans, dealtTurn.roll_count, dealtTurn.score, dealtTurn.scratched],
+    [1, 0, 0, 0, true],
+  );
   assertEquals(dealt.state.turnSpend, undefined);
+});
+
+Deno.test('turns record a Sucker Deal after rolling, and spend from before tracking as unknown', async () => {
+  const [alice, bob] = await createUsers('deal-after-roll', ['Alice', 'Bob']);
+  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+
+  // Alice rolls, then takes a Sucker Deal anyway.
+  const passed = await scratchAndPass(game.id, alice, bob, 'largeStraight');
+  const dealtTurn = await loadTurn(passed.last_turn_id);
+  assertEquals(
+    [dealtTurn.scratched, dealtTurn.roll_count, dealtTurn.score, dealtTurn.extra_rolls, dealtTurn.mulligans],
+    [true, 1, 0, 0, 0],
+  );
+
+  // Bob's turn was underway when spend tracking shipped: he bought an Extra
+  // Roll that left no spend record.
+  await invokeGameAction(bob, { gameId: game.id, held: falseHeld, type: 'roll' });
+  const underway = await loadGameRow(game.id);
+  const { turnSpend: _none, ...untracked } = underway.state;
+  assertNoError(
+    (
+      await admin
+        .from('games')
+        .update({ state: { ...untracked, extraRollsAvailable: 1 } })
+        .eq('id', game.id)
+    ).error,
+  );
+  const scored = (
+    await invokeGameAction(bob, { category: 'chance', gameId: game.id, held: falseHeld, type: 'score_category' })
+  ).game as GameRow;
+  const unknownTurn = await loadTurn(scored.last_turn_id);
+  assertEquals([unknownTurn.extra_rolls, unknownTurn.mulligans, unknownTurn.scratched], [null, null, false]);
 });
 
 Deno.test('a missed punch persists a two-token counterpunch, including retries and token accounting', async () => {
@@ -2143,9 +2178,17 @@ Deno.test('parting shots allow one last word each, and finished games open to ev
   const outsider = await charlie.client.rpc('get_game_recap', { target_game_id: gameId });
   assertNoError(outsider.error);
   assertEquals((outsider.data as unknown as RecapPayload).game.id, gameId);
-  const board = await alice.client.rpc('get_leaderboard', { board: 'all_time_high_score', max_rows: 100 });
-  assertNoError(board.error);
-  assertEquals(board.data?.find((row) => row.player_id === alice.id)?.game_id, gameId);
+  for (const boardName of ['all_time_high_score', 'weekly_high_score'] as const) {
+    const board = await alice.client.rpc('get_leaderboard', { board: boardName, max_rows: 100 });
+    assertNoError(board.error);
+    assertEquals(board.data?.find((row) => row.player_id === alice.id)?.game_id, gameId);
+  }
+  // Signed out, nothing opens.
+  const signedOut = createClient<Database>(supabaseUrl, anonKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  supabaseClients.push(signedOut);
+  assertEquals((await signedOut.rpc('get_game_recap', { target_game_id: gameId })).error?.code, '42501');
 
   const wrongSet = await invokeGameAction(bob, { gameId, lineId: 'scoreboard', type: 'parting_shot' }, 400);
   assertEquals(wrongSet.error, 'Choose one of the available lines.');

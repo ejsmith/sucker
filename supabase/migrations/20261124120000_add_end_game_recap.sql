@@ -6,7 +6,21 @@
 -- Mulligans that replayed it. Null on turns from before this was kept.
 alter table public.turns
 add column extra_rolls integer check (extra_rolls >= 0),
-add column mulligans integer check (mulligans >= 0);
+add column mulligans integer check (mulligans >= 0),
+-- A Sucker Deal: the box was sacrificed for a token, before or after rolling,
+-- rather than scored. Older turns are filled in from their scratch actions.
+add column scratched boolean not null default false;
+
+update public.turns turn
+set scratched = true
+where turn.roll_count = 0
+  or exists (
+    select 1
+    from public.turn_actions action
+    where action.game_id = turn.game_id
+      and action.action_type = 'scratch_category'
+      and action.payload ->> 'turnId' = turn.id::text
+  );
 
 alter table public.turn_actions
 drop constraint turn_actions_action_type_check;
@@ -33,10 +47,7 @@ add constraint turn_actions_action_type_check check (
     'turn_timeout',
     'parting_shot'
   )
-) not valid;
-
--- Checked separately so game actions keep flowing while existing rows are read.
-alter table public.turn_actions validate constraint turn_actions_action_type_check;
+);
 
 -- One finished game, told in full: the final state, both players with their
 -- rating change and feats, every turn, and the actions the recap and trash
@@ -114,6 +125,7 @@ begin
             'player_id', turn.player_id,
             'roll_count', turn.roll_count,
             'score', turn.score,
+            'scratched', turn.scratched,
             'status', turn.status,
             'turn_index', turn.turn_index
           )
@@ -156,7 +168,7 @@ begin
 end;
 $$;
 
-revoke all on function public.get_game_recap(uuid) from public;
+revoke all on function public.get_game_recap(uuid) from public, anon;
 grant execute on function public.get_game_recap(uuid) to authenticated;
 
 -- Score boards link each row to the game that set the score: the first game
@@ -222,5 +234,5 @@ begin
 end;
 $$;
 
-revoke all on function public.get_leaderboard(text, integer) from public;
+revoke all on function public.get_leaderboard(text, integer) from public, anon;
 grant execute on function public.get_leaderboard(text, integer) to authenticated;
