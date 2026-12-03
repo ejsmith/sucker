@@ -4,7 +4,10 @@ import { useGameList } from '../../src/navigation/GameListProvider';
 
 export default function RemoteGameRoute() {
   const router = useRouter();
-  const { gameId: gameIdParam } = useLocalSearchParams<{ gameId?: string | string[] }>();
+  const { from, gameId: gameIdParam } = useLocalSearchParams<{
+    from?: string | string[];
+    gameId?: string | string[];
+  }>();
   const gameId = Array.isArray(gameIdParam) ? gameIdParam[0] : gameIdParam;
   const gameList = useGameList();
 
@@ -20,9 +23,12 @@ export default function RemoteGameRoute() {
       gamesProfileId={gameList.gamesProfileId}
       onExit={() => (router.canGoBack() ? router.back() : router.replace('/'))}
       onGameChange={gameList.rememberGame}
-      onOpenGame={(nextGameId) => router.replace(`/game/${encodeURIComponent(nextGameId)}`)}
+      onOpenGame={(nextGameId, options) =>
+        router.replace(`/game/${encodeURIComponent(nextGameId)}${options?.rematch ? '?from=rematch' : ''}`)
+      }
       onOpenLeaderboard={(board) => router.dismissTo({ pathname: '/', params: { leaderboard: board } })}
       onRefreshGames={gameList.refreshGames}
+      openedByRematch={from === 'rematch'}
     />
   );
 }
