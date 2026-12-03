@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 const { execFileSync, spawn } = require('node:child_process');
+const { getLocalStack } = require('./local-stack.cjs');
 
 const args = process.argv.slice(2);
 const devServerFile = path.resolve(process.cwd(), process.env.SUCKER_DEV_SERVER_FILE || '.build/dev-server.json');
@@ -69,11 +70,16 @@ function isLinkedGitWorktree() {
 function getStandardPort() {
   return Number(process.env.SUCKER_STANDARD_WEB_PORT || 8081);
 }
+// The worktree's own web port from its local stack slot, so worktrees never
+// share one. Falls back to a path hash if the slot's port is out of range.
 function getPreferredPort() {
   const portCount = defaultPortEnd - defaultPortStart + 1;
   if (!Number.isInteger(defaultPortStart) || !Number.isInteger(defaultPortEnd) || portCount < 1) {
     throw new Error('Invalid SUCKER_WEB_PORT_START/SUCKER_WEB_PORT_END range.');
   }
+
+  const { webPort } = getLocalStack();
+  if (webPort >= defaultPortStart && webPort <= defaultPortEnd) return webPort;
 
   const hash = crypto.createHash('sha256').update(process.cwd().toLowerCase()).digest();
   const offset = hash.readUInt32BE(0) % portCount;
