@@ -89,6 +89,7 @@ import {
   throwRemoteSuckerPunch,
 } from './src/multiplayer/games';
 import { preserveLocalHeldDice } from './src/multiplayer/heldDice';
+import { getNextTurnGames } from './src/multiplayer/nextTurnGames';
 import { countGamesAwaitingTurn, syncAppBadgeCount } from './src/multiplayer/notifications';
 import { useProfileAvatars } from './src/multiplayer/useProfileAvatars';
 import { getCurrentSession } from './src/multiplayer/auth';
@@ -440,18 +441,6 @@ function shouldDismissNextTurnPrompt(prompt: NextTurnPrompt, game: RemoteGameRow
     new Date(game.updated_at).getTime() > new Date(prompt.gameUpdatedAt).getTime() &&
     !shouldShowNextTurnsAfterAction(game, profileId)
   );
-}
-
-function getNextTurnGames(games: RemoteGameRow[], profileId: string, currentGameId: string) {
-  return games
-    .filter(
-      (game) =>
-        game.id !== currentGameId &&
-        game.current_player_id === profileId &&
-        game.status !== 'complete' &&
-        game.status !== 'inviting',
-    )
-    .sort((left, right) => new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime());
 }
 
 function getPunchTargetDisplayScore(player: GameState['players'][number] | null | undefined, turn: RemoteTurnRow) {
