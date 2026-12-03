@@ -86,7 +86,7 @@ import {
   throwRemoteSuckerPunch,
 } from './src/multiplayer/games';
 import { preserveLocalHeldDice } from './src/multiplayer/heldDice';
-import { getNextTurnGames } from './src/multiplayer/nextTurnGames';
+import { getNextTurnGames } from './src/multiplayer/gameOrder';
 import { countGamesAwaitingTurn, syncAppBadgeCount } from './src/multiplayer/notifications';
 import { useProfileAvatars } from './src/multiplayer/useProfileAvatars';
 import { getCurrentSession } from './src/multiplayer/auth';
