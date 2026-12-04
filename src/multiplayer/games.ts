@@ -868,6 +868,7 @@ function toRemoteGameRow(
     created_at: row.created_at,
     created_by: row.created_by,
     current_player_id: row.current_player_id,
+    from_invite: row.from_invite,
     has_unseen_result: hasUnseenResult,
     id: row.id,
     last_turn_id: row.last_turn_id,

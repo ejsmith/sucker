@@ -2830,7 +2830,7 @@ function GameListItem({
     : game.status === 'inviting'
       ? `Open invite for ${formatElapsed(now, game.updated_at)}`
       : (forfeitCountdown ??
-        (cancelRole === 'recipient'
+        (showDecline
           ? `New game from ${opponentName}, ${formatElapsedAgo(now, game.created_at)}`
           : `${waitPrefix} ${formatElapsed(now, getWaitStartedAt(game))}`));
   const [translateX] = useState(() => new Animated.Value(0));
