@@ -210,8 +210,6 @@ begin
 end;
 $$;
 
--- Timeouts' partial scores stay off score and punch-rate boards.
-
 -- Backfill both ladders from history, on the game that earned each one.
 with quits as (
   select

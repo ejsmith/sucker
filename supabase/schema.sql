@@ -1939,6 +1939,7 @@ declare
   win_streak integer;
   losses integer;
   quits integer;
+  quits_in_day integer;
   forfeited boolean;
   first_roll timestamptz;
   rating_gap numeric;
@@ -2107,7 +2108,22 @@ begin
     from public.rage_quits quit
     join public.game_player_results r on r.game_id = quit.game_id and r.player_id = quit.player_id
     where quit.player_id = result.player_id and r.completed_at <= completed;
+    if quits >= 1 then perform public.award_milestone_feat(result.player_id, 'crybaby', target_game_id, completed); end if;
     if quits >= 5 then perform public.award_milestone_feat(result.player_id, 'table_flipper', target_game_id, completed); end if;
+    if quits >= 10 then perform public.award_milestone_feat(result.player_id, 'serial_quitter', target_game_id, completed); end if;
+    if quits >= 25 then perform public.award_milestone_feat(result.player_id, 'salt_mine', target_game_id, completed); end if;
+
+    -- This player's quits in the 24 hours up to and including this one.
+    select count(*) into quits_in_day
+    from public.rage_quits this_quit
+    join public.rage_quits quit
+      on quit.player_id = this_quit.player_id
+      and quit.created_at > this_quit.created_at - interval '24 hours'
+      and quit.created_at <= this_quit.created_at
+    where this_quit.game_id = target_game_id and this_quit.player_id = result.player_id;
+    if quits_in_day >= 2 then perform public.award_milestone_feat(result.player_id, 'hothead', target_game_id, completed); end if;
+    if quits_in_day >= 3 then perform public.award_milestone_feat(result.player_id, 'meltdown', target_game_id, completed); end if;
+    if quits_in_day >= 5 then perform public.award_milestone_feat(result.player_id, 'scorched_earth', target_game_id, completed); end if;
   end loop;
 end;
 $$;
