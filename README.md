@@ -53,10 +53,18 @@ Start the Expo dev server:
 npm start
 ```
 
-Run the web build locally:
+Run the web build locally (port 8081 in the primary checkout, the worktree's own port in a linked worktree; `.build/dev-server.json` has the URL):
 
 ```sh
-npm run web -- --port 8081
+npm run web
+```
+
+Local Supabase runs in Docker. Every linked git worktree gets its own Supabase project and ports, so worktrees never share a database or fight over ports. Use the wrapper so the CLI targets this checkout's stack. Run hosted commands (link, `db push`, `functions deploy`) from the primary checkout:
+
+```sh
+npm run local-stack            # this checkout's Supabase project, ports, and web ports
+npm run local-supabase -- start  # local Supabase CLI commands, e.g. status, stop, db reset, functions serve
+npm run local-stack:prune        # stop and delete stacks of worktrees already removed
 ```
 
 Platform shortcuts:

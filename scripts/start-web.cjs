@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 const { execFileSync, spawn } = require('node:child_process');
+const { getLocalStack } = require('./local-stack.cjs');
 
 const args = process.argv.slice(2);
 const devServerFile = path.resolve(process.cwd(), process.env.SUCKER_DEV_SERVER_FILE || '.build/dev-server.json');
@@ -12,6 +13,10 @@ const ansiPattern = /\u001b\[[0-9;]*m/g;
 const localUrlPattern = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):(\d+)(?:\/[^\s"'`<]*)?/g;
 const defaultPortStart = Number(process.env.SUCKER_WEB_PORT_START || 8200);
 const defaultPortEnd = Number(process.env.SUCKER_WEB_PORT_END || 8999);
+// 8200-8999 is reserved for the worktrees' own web and e2e ports, so a busy port
+// falls back to a range no worktree owns.
+const overflowPortStart = 9000;
+const overflowPortEnd = 9999;
 let outputBuffer = '';
 let latestServer = null;
 let child = null;
@@ -69,41 +74,55 @@ function isLinkedGitWorktree() {
 function getStandardPort() {
   return Number(process.env.SUCKER_STANDARD_WEB_PORT || 8081);
 }
+// The worktree's own web port from its local stack slot, so worktrees never
+// share one. Falls back to a path hash if the slot's port is out of range.
 function getPreferredPort() {
   const portCount = defaultPortEnd - defaultPortStart + 1;
   if (!Number.isInteger(defaultPortStart) || !Number.isInteger(defaultPortEnd) || portCount < 1) {
     throw new Error('Invalid SUCKER_WEB_PORT_START/SUCKER_WEB_PORT_END range.');
   }
 
+  const { webPort } = getLocalStack();
+  if (webPort >= defaultPortStart && webPort <= defaultPortEnd) return webPort;
+
   const hash = crypto.createHash('sha256').update(process.cwd().toLowerCase()).digest();
   const offset = hash.readUInt32BE(0) % portCount;
   return defaultPortStart + offset;
 }
 
-function canListenOnPort(port) {
+function canListenOnHost(port, host) {
   return new Promise((resolve) => {
     const server = net.createServer();
 
     server.once('error', () => resolve(false));
-    server.listen(port, '127.0.0.1', () => {
+    server.listen({ port, host }, () => {
       server.close(() => resolve(true));
     });
   });
 }
 
-async function findAvailablePort() {
-  const portCount = defaultPortEnd - defaultPortStart + 1;
-  const preferredPort = getPreferredPort();
-  const preferredOffset = preferredPort - defaultPortStart;
+// Expo listens on every interface, which a loopback-only probe can miss, so
+// check both. host undefined means all interfaces.
+async function canListenOnPort(port) {
+  return (await canListenOnHost(port, '127.0.0.1')) && (await canListenOnHost(port, undefined));
+}
 
-  for (let attempts = 0; attempts < portCount; attempts += 1) {
-    const port = defaultPortStart + ((preferredOffset + attempts) % portCount);
+async function findAvailablePort() {
+  const preferredPort = getPreferredPort();
+  if (await canListenOnPort(preferredPort)) {
+    return preferredPort;
+  }
+
+  for (let port = overflowPortStart; port <= overflowPortEnd; port += 1) {
     if (await canListenOnPort(port)) {
+      console.warn(`Port ${preferredPort} is busy (another npm run web here?); using ${port}.`);
       return port;
     }
   }
 
-  throw new Error(`Could not find an open port between ${defaultPortStart} and ${defaultPortEnd}.`);
+  throw new Error(
+    `Port ${preferredPort} is busy and no port between ${overflowPortStart} and ${overflowPortEnd} is open.`,
+  );
 }
 
 function writeDevServerFile(server) {

@@ -5,6 +5,7 @@
 const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { getLocalStack } = require('./local-stack.cjs');
 
 const root = path.resolve(__dirname, '..');
 const output = path.join(root, 'test-results', 'supabase');
@@ -18,9 +19,8 @@ const gatewayErrors = {
 
 try {
   fs.mkdirSync(output, { recursive: true });
-  const config = fs.readFileSync(path.join(root, 'supabase', 'config.toml'), 'utf8');
-  const project = /^project_id\s*=\s*"([^"]+)"/m.exec(config)?.[1];
-  if (!project) throw new Error('Missing local project ID');
+  // This checkout's project: its own in a worktree, config.toml's otherwise.
+  const project = getLocalStack(root).projectId;
   const options = { encoding: 'utf8', timeout: 15_000, maxBuffer: 32 * 1024 * 1024 };
   const names = execFileSync(
     'docker',
