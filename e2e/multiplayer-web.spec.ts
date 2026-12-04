@@ -60,11 +60,13 @@ test('a real Realtime update reaches the board while fallback timers are paused'
   });
   try {
     // Let the lobby establish its connection first, exercising socket reuse on entry.
-    await expect.poll(() => frames.some((frame) => frame.includes('postgres_changes'))).toBe(true);
+    await expect
+      .poll(() => frames.some((frame) => frame.includes(`player:${alice.id}`) && frame.includes('phx_reply')))
+      .toBe(true);
     await page.clock.install();
     await openGameFromLobby(page, game.id);
     await expect
-      .poll(() => frames.some((frame) => frame.includes(`game:${game.id}`) && frame.includes('postgres_changes')))
+      .poll(() => frames.some((frame) => frame.includes(`game:${game.id}`) && frame.includes('phx_reply')))
       .toBe(true);
     // Freeze timers after subscription so polling cannot supply this update.
     // Real HTTP and WebSocket events still run.
@@ -74,7 +76,8 @@ test('a real Realtime update reaches the board while fallback timers are paused'
     game.state.players[0].suckerTokens = 6;
     assertNoError((await admin.from('games').update({ state: game.state }).eq('id', game.id)).error);
     await expect(page.getByTestId('token-menu-button')).toHaveText('6');
-    await expect.poll(() => frames.some((frame) => frame.includes('postgres_changes'))).toBe(true);
+    // Broadcasts arrive as binary frames, so match the game topic they carry.
+    await expect.poll(() => frames.some((frame) => frame.includes(`game:${game.id}`))).toBe(true);
   } finally {
     await page.context().close();
   }
@@ -106,9 +109,13 @@ test('Jab keeps cards stable and other eligible buttons visible while sending', 
     const games = await response.json();
     await route.fulfill({
       response,
-      json: games.map((row: { id: string; updated_at: string }) =>
+      json: games.map((row: { id: string; turn_started_at: string; updated_at: string }) =>
         [game.id, otherGame.id, differentOpponentGame.id].includes(row.id)
-          ? { ...row, updated_at: new Date(Date.parse(row.updated_at) - 2 * 60 * 60 * 1_000).toISOString() }
+          ? {
+              ...row,
+              turn_started_at: new Date(Date.parse(row.turn_started_at) - 2 * 60 * 60 * 1_000).toISOString(),
+              updated_at: new Date(Date.parse(row.updated_at) - 2 * 60 * 60 * 1_000).toISOString(),
+            }
           : row,
       ),
     });
@@ -1075,6 +1082,46 @@ test('keep playing rows show queued opponent profile avatars', async ({ browser 
     await queuedGameRow.click();
     await expect(alicePage).toHaveURL(`${e2eBaseUrl}/game/${queuedGameId}`);
     await expect(alicePage.getByTestId('next-turns-dialog')).toHaveCount(0);
+  } finally {
+    await Promise.all(pages.map((page) => page.context().close()));
+  }
+});
+
+test('a rematch that starts on their turn offers other games while you wait', async ({ browser }) => {
+  const runId = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+  const alice = await createUser(`rematch-alice-${runId}`, 'Rematch Alice E2E');
+  const bob = await createUser(`rematch-bob-${runId}`, 'Rematch Bob E2E');
+  const charlie = await createUser(`rematch-charlie-${runId}`, 'Rematch Charlie E2E');
+  const pages: Page[] = [];
+
+  try {
+    const alicePage = await openAuthedPage(browser, alice);
+    pages.push(alicePage);
+    const bobPage = await openAuthedPage(browser, bob);
+    pages.push(bobPage);
+    const charliePage = await openAuthedPage(browser, charlie);
+    pages.push(charliePage);
+    const finishedGameId = await createAcceptedGame(alicePage, bobPage);
+    const waitingGameId = await createAcceptedGame(alicePage, charliePage);
+    expect((await loadGame(waitingGameId)).current_player_id).toBe(alice.id);
+
+    await openGameFromLobby(alicePage, finishedGameId);
+    await completeGameForScreenshot(finishedGameId, bob.id);
+    await expect(alicePage.getByTestId('game-over-overlay')).toBeVisible({ timeout: 15_000 });
+    // Alice went first last game, so Bob opens the rematch.
+    await alicePage.getByTestId('game-over-rematch-button').click();
+
+    const dialog = alicePage.getByTestId('next-turns-dialog');
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    await expect(dialog).toContainText('Rematch Started');
+    await expect(dialog).toContainText('Play while you wait?');
+    await expect(dialog.getByTestId(/^next-turn-game-/)).toHaveCount(1);
+    const rematchGameId = new URL(alicePage.url()).pathname.split('/').pop()!;
+    expect(rematchGameId).not.toBe(finishedGameId);
+    expect((await loadGame(rematchGameId)).current_player_id).toBe(bob.id);
+
+    await dialog.getByTestId(`next-turn-game-${waitingGameId}`).click();
+    await expect(alicePage).toHaveURL(`${e2eBaseUrl}/game/${waitingGameId}`);
   } finally {
     await Promise.all(pages.map((page) => page.context().close()));
   }

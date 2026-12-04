@@ -31,7 +31,7 @@ begin
 
   return query
   -- Forfeits count toward ratings and streaks only, never punch rates. Their
-  -- scores count only when the winner finished their card after the quit.
+  -- scores count only when a Rage Quit winner finished their card after the quit.
   with entries as (
     select
       standing.player_id,
@@ -43,13 +43,25 @@ begin
     select r.player_id, max(r.final_score)::numeric, count(*)::integer
     from public.game_player_results r
     where board = 'weekly_high_score' and coalesce(r.played_out_at, r.completed_at) >= week_start
-      and (r.played_out_at is not null or not exists (select 1 from public.rage_quits quit where quit.game_id = r.game_id))
+      and (
+        r.played_out_at is not null
+        or (
+          not exists (select 1 from public.rage_quits quit where quit.game_id = r.game_id)
+          and not exists (select 1 from public.timeout_forfeits timeout where timeout.game_id = r.game_id)
+        )
+      )
     group by r.player_id
     union all
     select r.player_id, max(r.final_score)::numeric, count(*)::integer
     from public.game_player_results r
     where board = 'all_time_high_score'
-      and (r.played_out_at is not null or not exists (select 1 from public.rage_quits quit where quit.game_id = r.game_id))
+      and (
+        r.played_out_at is not null
+        or (
+          not exists (select 1 from public.rage_quits quit where quit.game_id = r.game_id)
+          and not exists (select 1 from public.timeout_forfeits timeout where timeout.game_id = r.game_id)
+        )
+      )
     group by r.player_id
     union all
     select r.player_id,
@@ -58,6 +70,7 @@ begin
     from public.game_player_results r
     where board = 'sharpshooter'
       and not exists (select 1 from public.rage_quits quit where quit.game_id = r.game_id)
+      and not exists (select 1 from public.timeout_forfeits timeout where timeout.game_id = r.game_id)
     group by r.player_id
     having sum(r.sucker_punches_used) >= 10
     union all

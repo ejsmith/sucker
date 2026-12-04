@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { checkSupabaseHttp } = require('./check-supabase-http.cjs');
+const { getLocalStack, getSupabaseCliEnv } = require('./local-stack.cjs');
 
 const envFilePath = path.resolve(__dirname, '..', 'supabase', '.temp', 'e2e.env');
 const expoEnvFilePath = path.resolve(__dirname, '..', '.env.local');
@@ -40,6 +41,17 @@ const minimalSupabaseStartExclude = [
 ];
 let originalCiSupabaseConfig = null;
 let didRegisterCiConfigRestore = false;
+let localStack = null;
+
+// This checkout's own Supabase project and ports; see scripts/local-stack.cjs.
+function getStack() {
+  localStack ??= getLocalStack();
+  return localStack;
+}
+
+function getCliEnv() {
+  return { ...process.env, ...getSupabaseCliEnv(getStack()) };
+}
 
 function parseEnv(output) {
   const values = {};
@@ -64,6 +76,7 @@ function parseEnv(output) {
 function readSupabaseStatusEnv() {
   const output = execFileSync(process.execPath, [supabaseCliPath, 'status', '-o', 'env'], {
     encoding: 'utf8',
+    env: getCliEnv(),
     stdio: ['ignore', 'pipe', 'inherit'],
   });
 
@@ -71,7 +84,8 @@ function readSupabaseStatusEnv() {
 }
 
 function buildLocalTestEnv(statusEnv = readSupabaseStatusEnv()) {
-  const supabaseUrl = process.env.SUPABASE_URL || statusEnv.API_URL || 'http://127.0.0.1:54321';
+  const stack = getStack();
+  const supabaseUrl = process.env.SUPABASE_URL || statusEnv.API_URL || `http://127.0.0.1:${stack.supabasePorts.api}`;
   const anonKey = process.env.SUPABASE_ANON_KEY || statusEnv.ANON_KEY || '';
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || statusEnv.SERVICE_ROLE_KEY || '';
 
@@ -80,6 +94,9 @@ function buildLocalTestEnv(statusEnv = readSupabaseStatusEnv()) {
   }
 
   return {
+    // Anything started with this env (Playwright's functions serve, the
+    // integration test's) reaches this checkout's stack.
+    ...getSupabaseCliEnv(stack),
     SUPABASE_URL: supabaseUrl,
     SUPABASE_ANON_KEY: anonKey,
     SUPABASE_SERVICE_ROLE_KEY: serviceRoleKey,
@@ -90,7 +107,9 @@ function buildLocalTestEnv(statusEnv = readSupabaseStatusEnv()) {
     SUCKER_E2E_NUDGE_WAIT_MS: '1000',
     SUCKER_E2E_SUCKER_PUNCH_DIE: '6',
     SUCKER_E2E_SUCKER_PUNCH_ROLL: '50',
-    E2E_BASE_URL: process.env.E2E_BASE_URL || 'http://127.0.0.1:8081',
+    // Local-only stand-in for the hosted sweep secret kept in Vault.
+    INACTIVITY_SWEEP_SECRET: 'local-inactivity-sweep-secret',
+    E2E_BASE_URL: process.env.E2E_BASE_URL || `http://127.0.0.1:${stack.e2eWebPort}`,
   };
 }
 
@@ -99,7 +118,7 @@ function readEnvFile(filePath = envFilePath) {
 }
 
 function runSupabase(args) {
-  execFileSync(process.execPath, [supabaseCliPath, ...args], { stdio: 'inherit' });
+  execFileSync(process.execPath, [supabaseCliPath, ...args], { env: getCliEnv(), stdio: 'inherit' });
 }
 
 function disableSupabaseConfigSections(config) {
@@ -232,10 +251,7 @@ function startMinimalSupabase() {
   stopSupabaseIfCi();
   useCiMinimalSupabaseConfig();
   runSupabase(['start', '--exclude', minimalSupabaseStartExclude.join(',')]);
-  const config = fs.readFileSync(supabaseConfigPath, 'utf8');
-  const projectId = /^project_id\s*=\s*"([^"]+)"/m.exec(config)?.[1];
-  if (!projectId) throw new Error('Cannot identify the local Supabase test project.');
-  checkSupabaseHttp(projectId);
+  checkSupabaseHttp(getStack().projectId);
 }
 
 function shouldResetSupabaseDatabase() {
@@ -266,6 +282,7 @@ function writeLocalTestEnvFile(filePath = envFilePath) {
 
 module.exports = {
   buildLocalTestEnv,
+  getCliEnv,
   envFilePath,
   expoEnvFilePath,
   minimalSupabaseStartExclude,

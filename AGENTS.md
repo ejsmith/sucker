@@ -23,6 +23,7 @@ Keep this file concise. Put durable project rules here; put detailed gameplay/de
 - Sucker Punch rolls one die for hit chance: 1 = 10%, 2 = 20%, 3 = 30%, 4 = 45%, 5 = 60%, 6 = 75%.
 - Sucker Blocker is retired; do not add new blocker gameplay.
 - Scratching a category awards 1 token.
+- A player who does not finish their turn within 30 days of it becoming theirs forfeits; mid-turn actions never reset the clock, and hidden games still count. Push warnings go out at 7 days and 1 day left. Stats treat it like a Rage Quit forfeit (record and rating only), but it is not a rage quit: no salt, rage-quit counts, or Table Flipper. Constants live in `shared/turnTimeout.ts`.
 - Sucker Deal may sacrifice any unfilled category before rolling, including either player's first turn. Do not add warnings, confirmations, or restrictions to prevent poor strategic choices.
 
 ## App And Stack
@@ -37,11 +38,13 @@ Keep this file concise. Put durable project rules here; put detailed gameplay/de
 ## Development Loop
 
 - Prefer hot reload. Do not restart the dev server unless it died, dependencies/config changed, or Metro is stale.
-- Local web command: `npm run web`. It uses Expo standard port `8081` in the primary checkout and `scripts/start-web.cjs` chooses a deterministic open port for linked worktrees, so multiple worktrees can run at the same time.
+- Local web command: `npm run web`. It uses Expo standard port `8081` in the primary checkout and the worktree's own port in linked worktrees, so multiple worktrees can run at the same time.
+- Each linked worktree has its own local Supabase project and ports (`scripts/local-stack.cjs`); `npm run local-stack` prints them. Run local Supabase CLI commands as `npm run local-supabase -- <args>` (for example `npm run local-supabase -- start`), never `npx supabase`: `functions serve` ignores the worktree's settings when run directly and takes over the primary checkout's stack. The test scripts already use the worktree's stack. Run hosted commands (link, `db push`, `functions deploy`, secrets) from the primary checkout.
+- To delete a worktree, first run `npm run local-supabase -- stop --no-backup` in it. `npm run local-stack:prune` stops and deletes stacks of worktrees that were already removed, and frees their ports.
 - When starting the web app for browser QA, run `npm run web`, then read `.build/dev-server.json` and open its `url` in the integrated browser. Do not assume `8081` in a linked worktree.
 - The user works from a Windows PC over SSH and opens the app through Tailscale, so `localhost` URLs are useless to them. After starting `npm run web`, leave that process running and read the assigned `port` from `.build/dev-server.json`.
 - Give the user the MagicDNS URL, never a bare IP or `localhost`: `http://<Self.DNSName>:<port>/` from `tailscale status --json`. On the user's MacBook that is `http://ejsmbp25.tailbba5f0.ts.net:<port>/`. On macOS the CLI is `/Applications/Tailscale.app/Contents/MacOS/Tailscale`. Verify the URL with `curl --head` before reporting it ready. Expo must listen on more than loopback (`*:<port>`); the start script normally does this.
-- When the app uses the local Supabase stack, the browser must reach it too: set `EXPO_PUBLIC_SUPABASE_URL=http://<tailscale ip -4>:54321` in `.env.local` and restart Metro with `--clear`. Keep the IP there, because only IP hosts count as a local backend (test logins).
+- When the app uses the local Supabase stack, the browser must reach it too: set `EXPO_PUBLIC_SUPABASE_URL=http://<tailscale ip -4>:<Supabase API port from npm run local-stack>` in `.env.local` and restart Metro with `--clear`. Keep the IP there, because only IP hosts count as a local backend (test logins).
 - Direct Tailscale port access is sufficient and does not require Tailscale Serve. If the daemon socket is inaccessible in the sandbox, rerun only the required Tailscale inspection command with escalation. Do not enable or replace a Tailscale Serve configuration unless the user explicitly requests an HTTPS/MagicDNS Serve URL.
 - Use an iPhone-sized browser viewport for UI checks: `393 x 852`.
 - For code validation run:
