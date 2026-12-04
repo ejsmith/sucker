@@ -5,6 +5,7 @@ const {
   buildProjectId,
   buildSlotStack,
   buildSupabaseEnv,
+  isLocalCommand,
   slotCount,
   upsertManagedBlock,
 } = require('../scripts/local-stack.cjs');
@@ -46,7 +47,9 @@ test('the CLI env names every port override', () => {
   assert.equal(env.SUPABASE_API_PORT, '55030');
   assert.equal(env.SUPABASE_DB_PORT, '55031');
   assert.equal(env.SUPABASE_LOCAL_SMTP_PORT, '55034');
-  assert.equal(Object.keys(env).length, 11);
+  // Studio would otherwise call the primary checkout's API.
+  assert.equal(env.SUPABASE_STUDIO_API_URL, 'http://127.0.0.1:55030');
+  assert.equal(Object.keys(env).length, 12);
 });
 
 test('the generated block is replaced in place and keeps other settings', () => {
@@ -59,4 +62,35 @@ test('the generated block is replaced in place and keeps other settings', () => 
   assert.match(updated, /\nA=2\n/);
   assert.doesNotMatch(updated, /A=1/);
   assert.equal(upsertManagedBlock(updated, { A: '2' }), updated);
+});
+
+test('a stray end marker before the block never makes the file grow', () => {
+  const broken = `# <<< sucker local stack\n${upsertManagedBlock('', { A: '1' })}`;
+  const fixed = upsertManagedBlock(broken, { A: '2' });
+  assert.equal(upsertManagedBlock(fixed, { A: '2' }), fixed);
+  assert.equal(fixed.split('\n').filter((line) => line.startsWith('A=')).length, 1);
+});
+
+test('the wrapper runs local stack commands and refuses hosted ones', () => {
+  for (const args of [
+    ['start'],
+    ['stop', '--no-backup'],
+    ['status', '-o', 'env'],
+    ['db', 'reset', '--no-seed'],
+    ['functions', 'serve', '--no-verify-jwt'],
+    ['migration', 'list', '--local'],
+    ['--help'],
+  ]) {
+    assert.equal(isLocalCommand(args), true, args.join(' '));
+  }
+  for (const args of [
+    ['link', '--project-ref', 'abc'],
+    ['db', 'push'],
+    ['db', 'reset', '--linked'],
+    ['functions', 'deploy', 'game-action'],
+    ['secrets', 'set', 'A=1'],
+    ['migration', 'list'],
+  ]) {
+    assert.equal(isLocalCommand(args), false, args.join(' '));
+  }
 });

@@ -7,10 +7,10 @@
 //
 // Slots are assigned once per worktree and recorded in the shared git directory,
 // so no two worktrees get the same ports. The overrides are Supabase CLI
-// environment variables. Run the CLI through `npm run supabase -- <args>`, which
-// sets them. supabase/.env.local repeats them as a fallback, but only some CLI
-// commands read it: `functions serve` ignores it and would take over the
-// primary checkout's stack.
+// environment variables. Run local CLI commands through
+// `npm run local-supabase -- <args>`, which sets them. supabase/.env.local
+// repeats them as a fallback, but only some CLI commands read it:
+// `functions serve` ignores it and would take over the primary checkout's stack.
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -60,9 +60,29 @@ function git(args, cwd) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 }
 
+// The on-disk spelling of a path. git can report one worktree with different
+// casing (`git worktree list` repeats what was typed at `worktree add`), and a
+// mismatch would make prune treat a live worktree as removed.
+function normalizeRoot(value) {
+  try {
+    return fs.realpathSync.native(value);
+  } catch {
+    return path.resolve(value);
+  }
+}
+
+function listWorktreeRoots(cwd) {
+  return new Set(
+    git(['worktree', 'list', '--porcelain'], cwd)
+      .split('\n')
+      .filter((line) => line.startsWith('worktree '))
+      .map((line) => normalizeRoot(line.slice('worktree '.length))),
+  );
+}
+
 function getCheckout(cwd = process.cwd()) {
   try {
-    const root = path.resolve(cwd, git(['rev-parse', '--show-toplevel'], cwd));
+    const root = normalizeRoot(path.resolve(cwd, git(['rev-parse', '--show-toplevel'], cwd)));
     const gitDir = path.resolve(cwd, git(['rev-parse', '--git-dir'], cwd));
     const commonGitDir = path.resolve(cwd, git(['rev-parse', '--git-common-dir'], cwd));
     return { commonGitDir, isLinkedWorktree: gitDir !== commonGitDir, root };
@@ -133,21 +153,40 @@ function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+function isProcessAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+// A lock is stale only when the process that holds it is gone. A lock with no
+// owner yet gets a moment for its creator to write its pid.
+function isStaleLock(lockPath) {
+  try {
+    const pid = Number(fs.readFileSync(lockPath, 'utf8').trim());
+    if (Number.isInteger(pid) && pid > 0) return !isProcessAlive(pid);
+    return Date.now() - fs.statSync(lockPath).mtimeMs > 5_000;
+  } catch {
+    return false;
+  }
+}
+
+// Holders keep the lock only for a quick registry read and write.
 function withRegistryLock(registryPath, action) {
   const lockPath = `${registryPath}.lock`;
   const deadline = Date.now() + 10_000;
   for (;;) {
     try {
-      fs.closeSync(fs.openSync(lockPath, 'wx'));
+      const fd = fs.openSync(lockPath, 'wx');
+      fs.writeSync(fd, String(process.pid));
+      fs.closeSync(fd);
       break;
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      try {
-        // A lock left by a crashed process is stale after 30 seconds.
-        if (Date.now() - fs.statSync(lockPath).mtimeMs > 30_000) fs.rmSync(lockPath, { force: true });
-      } catch {
-        // Another process just released it.
-      }
+      if (isStaleLock(lockPath)) fs.rmSync(lockPath, { force: true });
       if (Date.now() > deadline) throw new Error(`Timed out waiting for ${lockPath}.`);
       sleep(50);
     }
@@ -175,11 +214,19 @@ function writeRegistry(registryPath, registry) {
   fs.renameSync(tempPath, registryPath);
 }
 
+function isValidEntry(entry) {
+  return Boolean(entry && Number.isInteger(entry.slot) && entry.projectId);
+}
+
 function registerWorktree(registryPath, root) {
+  // Most calls find their entry already there and need no lock.
+  const known = readRegistry(registryPath).worktrees[root];
+  if (isValidEntry(known)) return known;
+
   return withRegistryLock(registryPath, () => {
     const registry = readRegistry(registryPath);
     const existing = registry.worktrees[root];
-    if (existing && Number.isInteger(existing.slot) && existing.projectId) return existing;
+    if (isValidEntry(existing)) return existing;
 
     const taken = new Set(Object.values(registry.worktrees).map((entry) => entry.slot));
     const entry = { projectId: buildProjectId(root), slot: allocateSlot(root, taken) };
@@ -199,6 +246,8 @@ function buildSupabaseEnv(stack) {
   return {
     SUPABASE_PROJECT_ID: stack.projectId,
     ...Object.fromEntries(supabasePorts.map(([name, , envName]) => [envName, String(stack.supabasePorts[name])])),
+    // config.toml pins Studio to the primary checkout's API port.
+    SUPABASE_STUDIO_API_URL: `http://127.0.0.1:${stack.supabasePorts.api}`,
   };
 }
 
@@ -207,7 +256,7 @@ function upsertManagedBlock(contents, env) {
   const block = [managedBlockStart, ...Object.entries(env).map(([key, value]) => `${key}=${value}`), managedBlockEnd];
   const lines = contents ? contents.replace(/\r\n/g, '\n').replace(/\n+$/, '').split('\n') : [];
   const start = lines.indexOf(managedBlockStart);
-  const end = lines.indexOf(managedBlockEnd);
+  const end = start >= 0 ? lines.indexOf(managedBlockEnd, start + 1) : -1;
   const kept = start >= 0 && end > start ? [...lines.slice(0, start), ...lines.slice(end + 1)] : lines;
   while (kept.length > 0 && kept[kept.length - 1] === '') kept.pop();
   return `${[...kept, ...(kept.length > 0 ? [''] : []), ...block].join('\n')}\n`;
@@ -247,37 +296,73 @@ function prune(cwd = process.cwd()) {
   const checkout = getCheckout(cwd);
   if (!checkout) throw new Error('Run prune inside a git checkout.');
   const registryPath = path.join(checkout.commonGitDir, registryFileName);
-  const liveRoots = new Set(
-    git(['worktree', 'list', '--porcelain'], cwd)
-      .split('\n')
-      .filter((line) => line.startsWith('worktree '))
-      .map((line) => path.resolve(line.slice('worktree '.length))),
-  );
 
-  return withRegistryLock(registryPath, () => {
-    const registry = readRegistry(registryPath);
-    const pruned = [];
-    for (const [root, entry] of Object.entries(registry.worktrees)) {
-      if (liveRoots.has(root) && fs.existsSync(root)) continue;
-      try {
-        execFileSync(
-          process.execPath,
-          [supabaseCliPath(checkout.root), 'stop', '--no-backup', '--project-id', entry.projectId],
-          { cwd: checkout.root, stdio: 'inherit' },
-        );
-      } catch {
-        console.warn(`Could not stop ${entry.projectId}; it may already be gone.`);
-      }
-      delete registry.worktrees[root];
+  // Listed under the lock, so a worktree registered meanwhile is never stale.
+  const stale = withRegistryLock(registryPath, () => {
+    const liveRoots = listWorktreeRoots(cwd);
+    return Object.entries(readRegistry(registryPath).worktrees).filter(
+      ([root]) => !(fs.existsSync(root) && liveRoots.has(normalizeRoot(root))),
+    );
+  });
+
+  // Stopping takes a while, so it runs outside the lock. A stack that fails to
+  // stop (Docker down, say) keeps its entry and slot for the next prune.
+  const pruned = [];
+  const failed = [];
+  for (const [root, entry] of stale) {
+    try {
+      execFileSync(
+        process.execPath,
+        [supabaseCliPath(checkout.root), 'stop', '--no-backup', '--project-id', entry.projectId],
+        { cwd: checkout.root, stdio: 'inherit' },
+      );
       pruned.push({ root, ...entry });
+    } catch {
+      failed.push({ root, ...entry });
+    }
+  }
+
+  withRegistryLock(registryPath, () => {
+    const registry = readRegistry(registryPath);
+    for (const { root, projectId, slot } of pruned) {
+      const current = registry.worktrees[root];
+      if (current?.projectId === projectId && current.slot === slot) delete registry.worktrees[root];
     }
     writeRegistry(registryPath, registry);
-    return pruned;
   });
+  return { failed, pruned };
+}
+
+// Commands that act on the local stack. Anything else talks to the hosted
+// project, which the worktree overrides would break, so the wrapper refuses it.
+const localCommands = new Map([
+  ['start', null],
+  ['stop', null],
+  ['status', null],
+  ['test', null],
+  ['db', new Set(['reset', 'diff', 'lint', 'start', 'test'])],
+  ['functions', new Set(['serve', 'new'])],
+  ['migration', new Set(['new'])],
+]);
+
+function isLocalCommand(args) {
+  const [command, subcommand] = args.filter((arg) => !arg.startsWith('-'));
+  if (args.includes('--linked') || args.some((arg) => arg.startsWith('--project-ref'))) return false;
+  if (args.includes('--local') || args.includes('--help') || args.includes('-h') || !command) return true;
+  if (!localCommands.has(command)) return false;
+  const subcommands = localCommands.get(command);
+  return subcommands === null || subcommands.has(subcommand);
 }
 
 // Runs the Supabase CLI against this checkout's stack.
 function execSupabase(args) {
+  if (!isLocalCommand(args)) {
+    console.error(
+      `npm run local-supabase only runs commands against this checkout's local stack.\n` +
+        `Run hosted commands (link, db push, functions deploy, secrets) from the primary checkout.`,
+    );
+    process.exit(1);
+  }
   const stack = getLocalStack();
   const root = getCheckout()?.root ?? process.cwd();
   const child = spawn(process.execPath, [supabaseCliPath(root), ...args], {
@@ -308,6 +393,7 @@ module.exports = {
   buildSupabaseEnv,
   getLocalStack,
   getSupabaseCliEnv,
+  isLocalCommand,
   prune,
   slotCount,
   upsertManagedBlock,
@@ -319,12 +405,12 @@ if (require.main === module) {
     if (command === 'exec') {
       execSupabase(process.argv.slice(3));
     } else if (command === 'prune') {
-      const pruned = prune();
-      console.log(
-        pruned.length === 0
-          ? 'No stale worktree stacks.'
-          : pruned.map((entry) => `Pruned ${entry.projectId} (${entry.root})`).join('\n'),
-      );
+      const { failed, pruned } = prune();
+      for (const entry of pruned) console.log(`Pruned ${entry.projectId} (${entry.root})`);
+      for (const entry of failed)
+        console.error(`Could not stop ${entry.projectId} (${entry.root}); kept it for the next prune.`);
+      if (pruned.length === 0 && failed.length === 0) console.log('No stale worktree stacks.');
+      if (failed.length > 0) process.exitCode = 1;
     } else if (command === '--quiet') {
       getLocalStack();
     } else if (command === '--json') {

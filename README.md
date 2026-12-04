@@ -59,12 +59,12 @@ Run the web build locally (port 8081 in the primary checkout, the worktree's own
 npm run web
 ```
 
-Local Supabase runs in Docker. Every linked git worktree gets its own Supabase project and ports, so worktrees never share a database or fight over ports. Use the wrapper so the CLI targets this checkout's stack:
+Local Supabase runs in Docker. Every linked git worktree gets its own Supabase project and ports, so worktrees never share a database or fight over ports. Use the wrapper so the CLI targets this checkout's stack. Run hosted commands (link, `db push`, `functions deploy`) from the primary checkout:
 
 ```sh
 npm run local-stack            # this checkout's Supabase project, ports, and web ports
-npm run supabase -- start      # any Supabase CLI command, e.g. status, stop, db reset
-npm run local-stack:prune      # stop and delete stacks of removed worktrees
+npm run local-supabase -- start  # local Supabase CLI commands, e.g. status, stop, db reset, functions serve
+npm run local-stack:prune        # stop and delete stacks of worktrees already removed
 ```
 
 Platform shortcuts:
