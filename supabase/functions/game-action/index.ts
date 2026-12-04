@@ -101,6 +101,8 @@ type ActionResult = {
 };
 type NotificationContent = {
   body: string;
+  // Web notifications with the same tag replace each other. Defaults to one per game.
+  tag?: string;
   title: string;
 };
 type GameBadgeCountRow = Pick<Database['public']['Tables']['games']['Row'], 'current_player_id' | 'id' | 'status'>;
@@ -492,8 +494,13 @@ async function sendActionNotifications(admin: DbClient, actorId: string, action:
   if (action.type === 'cancel_game') {
     const starterIds = result.notificationProfileIds?.filter((profileId) => profileId !== actorId);
     if (!result.declinedByName || !starterIds?.length) return;
-    const content = { body: `${result.declinedByName} declined your game.`, title: 'Game declined' };
-    // The game is gone, so the notification opens the games list.
+    // The game is gone, so the notification opens the games list. Its own tag
+    // keeps two declines from replacing each other on web.
+    const content = {
+      body: `${result.declinedByName} declined your game.`,
+      tag: `sucker-declined-${action.gameId}`,
+      title: 'Game declined',
+    };
     await sendGameNotifications(admin, null, starterIds, action.type, async () => () => content);
     return;
   }
@@ -690,6 +697,7 @@ async function sendWebPushNotifications(
             badgeCount: badgeCounts.get(subscription.profile_id) ?? 0,
             body: content.body,
             ...(gameId ? { gameId } : {}),
+            ...(content.tag ? { tag: content.tag } : {}),
             title: content.title,
             url: getGameNotificationUrl(gameId),
           }),
