@@ -198,6 +198,7 @@ the same actions, turns, and scorecards that already feed stats:
 | `shouldve_kept_it`         | Should've Kept It        | Mulligan a submitted turn and score less on the redo                  |
 | `so_close`                 | So Close                 | Finish the upper section 1 to 3 points short of the bonus             |
 | `scratch_fever`            | Scratch Fever            | Scratch 6+ categories in one game                                     |
+| `wrong_box`                | Wrong Box                | Play a Sucker in another box while your Sucker box is still empty     |
 
 A Sucker chase is an Extra Roll bought with four of a kind showing and the
 Sucker box open (the existing Sucker hunt). The token balance for All In, All
@@ -213,6 +214,8 @@ Seeing Double through Six Pack. A landed punch, or a Mulligan of a submitted
 turn, erases that turn: Back-to-Back and Anything You Can Do compare against
 the turn before it, and
 a "scored Sucker" is a turn scored (not scratched) with five of a kind showing.
+Wrong Box counts a Sucker scored or dealt away in any other box while no kept
+turn holds the Sucker box, so one erased by a punch empties it again.
 Migration `20261028140000_backfill_sucker_count_feats.sql` credited games that
 finished before the count tiers existed.
 

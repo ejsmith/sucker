@@ -101,7 +101,7 @@ forfeits keep the plain Game Over panel.
 | Rating  | Each player's rating before and after                                               | `get_game_recap`                       |
 | Feats   | Feats and defeats each player earned this game, including milestones it unlocked    | `get_game_recap` (from `player_feats`) |
 | Punches | Thrown, landed, counterpunches landed, biggest score deleted                        | `turn_actions`, `turns`                |
-| Moments | Best turn, Suckers rolled, Sucker Deals, lead changes, biggest lead                 | `turns`, `turn_actions`                |
+| Moments | Best turn, Suckers scored, Sucker Deals, lead changes, biggest lead                 | `turns`, `turn_actions`, final state   |
 | Tokens  | Spent on Extra Rolls, Mulligans, and Punches; paid-turn points; left over; splurges | `turn_actions`, `turns`, final state   |
 
 `get_game_recap(target_game_id)` returns a finished game whole, as JSON: the
@@ -112,6 +112,11 @@ games are not open to anyone, players included. Tables stay closed to direct
 reads by others. Punches, Moments, and Tokens are built in the app by
 `shared/gameRecap.ts`, and the trash talk by `src/game/trashTalk.ts`. The Game
 Over panel itself never scrolls; the numbers live on the recap page.
+
+Suckers scored counts a 50 in the Sucker box and each extra +50 bonus. When a
+player rolled more Suckers than scored (one played in another box before the
+Sucker box was filled, rerolled, or punched away), the row says how many they
+rolled underneath.
 
 `get_leaderboard` returns a `game_id` on the score boards: the first game in
 which the player reached their best score, under the same rules as the board

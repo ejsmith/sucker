@@ -41,6 +41,8 @@ export type PlayerGameRecap = {
     bestTurn: ScoredBox | null;
     suckerDeals: number;
     suckersRolled: number;
+    // Suckers that scored: a 50 in the Sucker box and each extra +50 bonus.
+    suckersScored: number;
   };
   tokens: {
     extraRolls: number;
@@ -108,6 +110,7 @@ export function buildGameRecap({
           bestTurn: highestBox(effectiveTurns.filter((turn) => turn.player_id === player.id)),
           suckerDeals,
           suckersRolled: countSuckerRolls(own),
+          suckersScored: (player.scorecard.sucker === 50 ? 1 : 0) + (player.suckerBonusCategories ?? []).length,
         },
         tokens: {
           extraRolls,

@@ -690,7 +690,11 @@ function getTapeSections(home: PlayerGameRecap, opponent: PlayerGameRecap) {
     {
       rows: [
         { label: 'Best turn', ...box((entry) => entry.moments.bestTurn) },
-        { label: 'Suckers rolled', values: pair((entry) => entry.moments.suckersRolled) },
+        {
+          detail: [formatRolled(home), formatRolled(opponent)],
+          label: 'Suckers scored',
+          values: pair((entry) => entry.moments.suckersScored),
+        },
         { label: 'Sucker Deals', values: pair((entry) => entry.moments.suckerDeals) },
       ] satisfies TapeRow[],
       title: 'MOMENTS',
@@ -744,6 +748,13 @@ function formatUsed(count: number) {
   return count > 0 ? `${count} used` : '';
 }
 
+// Suckers that scored nothing, like one played in another box before the
+// Sucker box was filled, still show as rolled.
+function formatRolled(entry: PlayerGameRecap) {
+  const { suckersRolled, suckersScored } = entry.moments;
+  return suckersRolled > suckersScored ? `${suckersRolled} rolled` : '';
+}
+
 function formatThrown(count: number) {
   return count > 0 ? `${count} thrown` : '';
 }
@@ -767,7 +778,11 @@ function getSplurgeLines(
 }
 
 function hasTapeValue(row: TapeRow) {
-  return row.values.some((value) => value > 0) || (row.text ?? []).some((text) => !/^(0|—|0\/0)$/.test(text));
+  return (
+    row.values.some((value) => value > 0) ||
+    (row.text ?? []).some((text) => !/^(0|—|0\/0)$/.test(text)) ||
+    (row.detail ?? []).some(Boolean)
+  );
 }
 
 function formatSwings(recap: RemoteGameRecap, home: Player, homeName: string, opponent: Player) {

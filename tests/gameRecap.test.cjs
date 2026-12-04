@@ -56,8 +56,13 @@ test('the recap tallies punches, moments, and the token ledger for each player',
   });
   assert.deepEqual(bob.punches, { biggestHit: null, counterpunchesLanded: 0, landed: 0, thrown: 1 });
   // A punched turn never counts as anyone's best turn.
-  assert.deepEqual(bob.moments, { bestTurn: null, suckerDeals: 1, suckersRolled: 1 });
-  assert.deepEqual(alice.moments, { bestTurn: { category: 'sucker', score: 50 }, suckerDeals: 0, suckersRolled: 1 });
+  assert.deepEqual(bob.moments, { bestTurn: null, suckerDeals: 1, suckersRolled: 1, suckersScored: 0 });
+  assert.deepEqual(alice.moments, {
+    bestTurn: { category: 'sucker', score: 50 },
+    suckerDeals: 0,
+    suckersRolled: 1,
+    suckersScored: 0,
+  });
   // These turns predate per-turn spend, so there is no splurge to tell.
   assert.deepEqual(alice.tokens, {
     biggestSplurge: null,
@@ -165,6 +170,25 @@ test('a Sucker rolled again with every die held counts once', () => {
   }).players;
 
   assert.equal(alice.moments.suckersRolled, 3);
+});
+
+test('Suckers scored counts a 50 in the Sucker box and each extra bonus, not Suckers played elsewhere', () => {
+  const [scorer, waster] = buildGameRecap({
+    actions: [],
+    players: [
+      {
+        ...players[0],
+        scorecard: { ...players[0].scorecard, fours: 70, sixes: 80, sucker: 50 },
+        suckerBonusCategories: ['fours', 'sixes'],
+      },
+      // A Sucker in Twos before the Sucker box was filled, which was later dealt away.
+      { ...players[1], scorecard: { ...players[1].scorecard, sucker: 0, twos: 10 } },
+    ],
+    turns: [],
+  }).players;
+
+  assert.equal(scorer.moments.suckersScored, 3);
+  assert.equal(waster.moments.suckersScored, 0);
 });
 
 test('lead changes and the biggest lead are measured at the end of each round', () => {

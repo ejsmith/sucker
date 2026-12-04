@@ -89,7 +89,8 @@ export type GameFeatKey =
   | 'buyers_remorse'
   | 'shouldve_kept_it'
   | 'so_close'
-  | 'scratch_fever';
+  | 'scratch_fever'
+  | 'wrong_box';
 
 // Per-game feats the database awards when a game completes, because they need
 // ratings or the game's timing. A Rage Quit awards none of them.
@@ -269,6 +270,7 @@ export const featCatalog: Record<FeatKey, FeatDefinition> = {
   shouldve_kept_it: defeat("Should've Kept It", 'Mulligan a submitted turn and score less on the redo.'),
   so_close: defeat('So Close', 'Finish the upper section 1 to 3 points short of the bonus.'),
   scratch_fever: defeat('Scratch Fever', 'Scratch 6 or more categories in one game.'),
+  wrong_box: defeat('Wrong Box', 'Play a Sucker in another box while your Sucker box is still empty.'),
   ice_cold: defeat('Ice Cold', 'Lose 5 games in a row.', 'milestone'),
   deep_freeze: defeat('Deep Freeze', 'Lose 10 games in a row.', 'milestone'),
   pigeon: defeat('Pigeon', 'Lose 5 games in a row to the same opponent.', 'milestone'),
@@ -434,6 +436,7 @@ export const instantFeatKeys: ReadonlySet<GameFeatKey> = new Set<GameFeatKey>([
   'bought_a_goose_egg',
   'buyers_remorse',
   'scratch_fever',
+  'wrong_box',
 ]);
 
 // Every instant feat needs a punch, a turn ending, five of a kind, or a large
@@ -581,6 +584,7 @@ function scanPunches(actions: SuckerStatAction[], playerId: string, opponentId: 
 // starts over at each submission and Mulligan, so rolling again with all five
 // held does not count twice. A landed punch or a Mulligan of a submitted turn
 // erases that turn; its replay is a new run, judged against the erased score.
+// The Sucker box counts as filled while a kept turn holds it.
 function scanTurnHistory(actions: SuckerStatAction[], playerId: string, opponentId: string) {
   const feats = new Set<GameFeatKey>();
   const newSide = () => ({
@@ -589,7 +593,7 @@ function scanTurnHistory(actions: SuckerStatAction[], playerId: string, opponent
     rolls: 0,
     runSucker: false,
     turnSucker: false,
-    turns: [] as { score: number | null; scoredSucker: boolean; sucker: boolean }[],
+    turns: [] as { category: unknown; score: number | null; scoredSucker: boolean; sucker: boolean }[],
   });
   const player = newSide();
   const opponent = newSide();
@@ -642,6 +646,18 @@ function scanTurnHistory(actions: SuckerStatAction[], playerId: string, opponent
       case 'score_category':
       case 'scratch_category': {
         const submitted = payloadValue(action.payload, 'score');
+        const category = payloadValue(action.payload, 'category');
+        // A Sucker scored or dealt away anywhere else, with 50 there for the taking.
+        if (
+          side === player &&
+          side.dice !== null &&
+          isSuckerRoll(side.dice) &&
+          typeof category === 'string' &&
+          category !== 'sucker' &&
+          !side.turns.some((turn) => turn.category === 'sucker')
+        ) {
+          feats.add('wrong_box');
+        }
         const score = typeof submitted === 'number' ? submitted : action.action_type === 'scratch_category' ? 0 : null;
         const erasedScore = side.erased?.score;
         if (typeof erasedScore === 'number' && score !== null) {
@@ -654,6 +670,7 @@ function scanTurnHistory(actions: SuckerStatAction[], playerId: string, opponent
           }
         }
         side.turns.push({
+          category,
           score,
           scoredSucker: action.action_type === 'score_category' && side.dice !== null && isSuckerRoll(side.dice),
           sucker: side.turnSucker,
