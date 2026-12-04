@@ -35,10 +35,18 @@ test('slots never share a port, and stay clear of the primary checkout', () => {
   }
 });
 
-test('project ids are docker-safe, readable, and unique per path', () => {
-  const id = buildProjectId('/Users/me/.t3/worktrees/sucker/T3 Feature_Branch!!');
-  assert.match(id, /^sucker-t3-feature-branch-[0-9a-f]{6}$/);
-  assert.notEqual(buildProjectId('/a/feature'), buildProjectId('/b/feature'));
+test("project ids are named after git's worktree name and stay docker-safe", () => {
+  assert.equal(buildProjectId('t3-0ae4aad0-c642664f188693d9'), 'sucker-t3-0ae4aad0-c642664f188693d9');
+  assert.equal(buildProjectId('T3 Feature_Branch!!'), 'sucker-t3-feature-branch');
+  assert.match(buildProjectId('!!!'), /^sucker-[0-9a-f]{6}$/);
+  // Names that clean up the same way still get distinct hashed ids.
+  assert.notEqual(buildProjectId('Foo_Bar', { withHash: true }), buildProjectId('foo-bar', { withHash: true }));
+  assert.match(buildProjectId('foo-bar', { withHash: true }), /^sucker-foo-bar-[0-9a-f]{6}$/);
+
+  const long = buildProjectId('a'.repeat(80));
+  assert.ok(long.length <= 'sucker-'.length + 48);
+  assert.match(long, /-[0-9a-f]{6}$/);
+  assert.notEqual(long, buildProjectId(`${'a'.repeat(79)}b`));
 });
 
 test('the CLI env names every port override', () => {

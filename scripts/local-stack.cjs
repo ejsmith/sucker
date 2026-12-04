@@ -85,7 +85,10 @@ function getCheckout(cwd = process.cwd()) {
     const root = normalizeRoot(path.resolve(cwd, git(['rev-parse', '--show-toplevel'], cwd)));
     const gitDir = path.resolve(cwd, git(['rev-parse', '--git-dir'], cwd));
     const commonGitDir = path.resolve(cwd, git(['rev-parse', '--git-common-dir'], cwd));
-    return { commonGitDir, isLinkedWorktree: gitDir !== commonGitDir, root };
+    // A linked worktree's git dir is <common>/worktrees/<name>; git keeps that
+    // name unique within the repo.
+    const isLinkedWorktree = gitDir !== commonGitDir;
+    return { commonGitDir, isLinkedWorktree, root, worktreeName: isLinkedWorktree ? path.basename(gitDir) : null };
   } catch {
     return null;
   }
@@ -95,14 +98,23 @@ function hashPath(value) {
   return crypto.createHash('sha256').update(path.resolve(value).toLowerCase()).digest();
 }
 
-function buildProjectId(root) {
-  const slug = path
-    .basename(root)
+const maxProjectNameLength = 48;
+
+function shortHash(value) {
+  return crypto.createHash('sha256').update(value).digest('hex').slice(0, 6);
+}
+
+// Named after git's worktree name, so containers and volumes read like the
+// worktree they belong to. A name cut short, or one that clashes with another
+// worktree's after cleanup, gets a hash of the full name to stay unique.
+function buildProjectId(worktreeName, { withHash = false } = {}) {
+  const slug = worktreeName
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 24);
-  return `sucker-${slug || 'worktree'}-${hashPath(root).toString('hex').slice(0, 6)}`;
+    .replace(/^-+|-+$/g, '');
+  if (!slug) return `sucker-${shortHash(worktreeName)}`;
+  if (!withHash && slug.length <= maxProjectNameLength) return `sucker-${slug}`;
+  return `sucker-${slug.slice(0, maxProjectNameLength - 7).replace(/-+$/, '')}-${shortHash(worktreeName)}`;
 }
 
 // The worktree's preferred slot comes from its path, so it is stable; a slot
@@ -218,7 +230,7 @@ function isValidEntry(entry) {
   return Boolean(entry && Number.isInteger(entry.slot) && entry.projectId);
 }
 
-function registerWorktree(registryPath, root) {
+function registerWorktree(registryPath, root, worktreeName) {
   // Most calls find their entry already there and need no lock.
   const known = readRegistry(registryPath).worktrees[root];
   if (isValidEntry(known)) return known;
@@ -229,7 +241,10 @@ function registerWorktree(registryPath, root) {
     if (isValidEntry(existing)) return existing;
 
     const taken = new Set(Object.values(registry.worktrees).map((entry) => entry.slot));
-    const entry = { projectId: buildProjectId(root), slot: allocateSlot(root, taken) };
+    const usedIds = new Set(Object.values(registry.worktrees).map((entry) => entry.projectId));
+    let projectId = buildProjectId(worktreeName);
+    if (usedIds.has(projectId)) projectId = buildProjectId(worktreeName, { withHash: true });
+    const entry = { projectId, slot: allocateSlot(root, taken) };
     registry.worktrees[root] = entry;
     writeRegistry(registryPath, registry);
     return entry;
@@ -280,7 +295,11 @@ function getLocalStack(cwd = process.cwd()) {
   if (!checkout) return buildPrimaryStack(cwd);
   if (process.env.CI === 'true' || !checkout.isLinkedWorktree) return buildPrimaryStack(checkout.root);
 
-  const entry = registerWorktree(path.join(checkout.commonGitDir, registryFileName), checkout.root);
+  const entry = registerWorktree(
+    path.join(checkout.commonGitDir, registryFileName),
+    checkout.root,
+    checkout.worktreeName,
+  );
   const stack = buildSlotStack(entry.slot, entry.projectId);
   writeSupabaseEnvFile(checkout.root, stack);
   return stack;
