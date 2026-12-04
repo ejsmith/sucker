@@ -2005,7 +2005,7 @@ const styles = StyleSheet.create({
   },
   playerBlockButton: {
     alignItems: 'center',
-    borderColor: '#FF8A7A',
+    borderColor: '#FFA89A',
     borderRadius: 8,
     borderWidth: 2,
     height: 40,
@@ -2014,7 +2014,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   playerBlockButtonText: {
-    color: '#FF8A7A',
+    color: '#FFA89A',
     fontSize: 14,
     fontWeight: '900',
   },
