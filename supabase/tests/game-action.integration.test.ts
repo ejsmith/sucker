@@ -1909,7 +1909,8 @@ Deno.test('Wrong Box is awarded on the move, and its backfill migration agrees',
   // The migration's backfill reads only turn rows; it must reach the same answer.
   assertNoError((await admin.from('player_feats').delete().eq('game_id', gameId).eq('feat_key', 'wrong_box')).error);
   const database = new PostgresClient(
-    `postgresql://postgres:postgres@127.0.0.1:${Deno.env.get('SUPABASE_DB_PORT') ?? '54322'}/postgres`,
+    Deno.env.get('SUCKER_TEST_DB_URL') ??
+      `postgresql://postgres:postgres@127.0.0.1:${Deno.env.get('SUPABASE_DB_PORT') ?? '54322'}/postgres`,
   );
   await database.connect();
   try {
