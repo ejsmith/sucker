@@ -59,6 +59,14 @@ export class PendingMultiplayerActionError extends Error {
   }
 }
 
+// Declining or cancelling deletes a game, so it can vanish while a player has it open.
+export class GameUnavailableError extends Error {
+  constructor() {
+    super('This game is no longer available.');
+    this.name = 'GameUnavailableError';
+  }
+}
+
 export async function listMyGames() {
   const session = await getCurrentSession();
   if (!session) throw new Error('Sign in to refresh your games.');
@@ -148,7 +156,7 @@ export async function getGame(gameId: string) {
   }
   if (!data) {
     // Cancelled, declined and removed invites are deleted.
-    throw new Error('This game is no longer available.');
+    throw new GameUnavailableError();
   }
 
   return toRemoteGameRow(data);
@@ -311,7 +319,9 @@ async function invokeReliableAction<TResult>(action: MultiplayerAction): Promise
   const { hasPayloadConflict, request } = await getOrCreatePendingAction(session.user.id, action);
   if (hasPayloadConflict) {
     throw new PendingMultiplayerActionError(
-      'Confirming your previous move before applying new dice selections.',
+      action.type === 'cancel_game'
+        ? 'Still finishing your last request for this game. Try again in a moment.'
+        : 'Confirming your previous move before applying new dice selections.',
       request.requestId,
     );
   }

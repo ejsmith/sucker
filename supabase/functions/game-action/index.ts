@@ -1492,26 +1492,39 @@ async function cancelUnansweredGame(
     );
   }
 
-  // Deleting only while the game is unchanged keeps a move committed meanwhile
-  // from being thrown away.
+  // The block goes in first, so a failed block never leaves the game deleted
+  // without it. If the delete then fails, a block made just now is taken back
+  // so the request can be retried cleanly.
   mutationState.mayHaveWritten = true;
-  const { data: deleted, error } = await admin
-    .from('games')
-    .delete()
-    .eq('id', gameId)
-    .eq('updated_at', game.updated_at)
-    .select('id');
-  if (error) throw error;
-  if (!deleted?.length) {
-    throw new Error('This game just changed. Refresh and try again.');
+  const opponent = game.state.players.find((player) => player.id !== actorId);
+  let createdBlock = false;
+  if (blockOpponent && opponent) {
+    const { data: inserted, error: blockError } = await admin
+      .from('player_blocks')
+      .upsert({ blocked_id: opponent.id, blocker_id: actorId }, { ignoreDuplicates: true })
+      .select('blocked_id');
+    if (blockError) throw blockError;
+    createdBlock = Boolean(inserted?.length);
   }
 
-  const opponent = game.state.players.find((player) => player.id !== actorId);
-  if (blockOpponent && opponent) {
-    const { error: blockError } = await admin
-      .from('player_blocks')
-      .upsert({ blocked_id: opponent.id, blocker_id: actorId }, { ignoreDuplicates: true });
-    if (blockError) throw blockError;
+  try {
+    // Deleting only while the game is unchanged keeps a move committed
+    // meanwhile from being thrown away.
+    const { data: deleted, error } = await admin
+      .from('games')
+      .delete()
+      .eq('id', gameId)
+      .eq('updated_at', game.updated_at)
+      .select('id');
+    if (error) throw error;
+    if (!deleted?.length) {
+      throw new Error('This game just changed. Refresh and try again.');
+    }
+  } catch (deleteError) {
+    if (createdBlock && opponent) {
+      await admin.from('player_blocks').delete().eq('blocker_id', actorId).eq('blocked_id', opponent.id);
+    }
+    throw deleteError;
   }
 
   if (role === 'starter') return { removedGameId: gameId };
