@@ -214,7 +214,7 @@ Deno.test('open invite codes stay private while deliberate code redemption works
 
 Deno.test('both players can take a first-turn Sucker Deal without rolling and earn one token each', async () => {
   const [alice, bob] = await createUsers('pre-roll-deal', ['Alice', 'Bob']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
   await invokeGameAction(alice, { category: 'ones', gameId: game.id, type: 'score_category' }, 400);
   const action = { category: 'sucker', gameId: game.id, requestId: crypto.randomUUID(), type: 'scratch_category' };
   const scored = (await invokeGameAction(alice, action)).game as GameRow;
@@ -261,7 +261,7 @@ Deno.test('both players can take a first-turn Sucker Deal without rolling and ea
 
 Deno.test('profile stats aggregate every matchup and are visible to signed-in players', async () => {
   const [alice, bob, charlie] = await createUsers('profile-stats', ['Alice', 'Bob', 'Charlie']);
-  await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' });
+  await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' });
 
   const inserted = await Promise.all([
     admin.from('head_to_head_stats').insert({
@@ -389,7 +389,7 @@ Deno.test('confirming an email discards a password chosen before confirmation', 
 
 Deno.test('completed request replay recovers notifications without replaying the move', async () => {
   const [alice, bob] = await createUsers('notification-recovery', ['Alice', 'Bob']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
   const requestId = crypto.randomUUID();
   // This is the database state after commit_game_move succeeds but its HTTP
   // response is lost before the Edge Function reaches notification dispatch.
@@ -479,7 +479,7 @@ Deno.test('concurrent first matchup completions accumulate both games atomically
   const [alice, bob] = await createUsers('first-matchup-race', ['Alice', 'Bob']);
   const requests = [];
   for (let index = 0; index < 2; index += 1) {
-    const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+    const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
     const requestId = crypto.randomUUID();
     assertNoError(
       (
@@ -568,7 +568,7 @@ Deno.test('week-old completed action requests are deleted and recent ones kept',
 
 Deno.test('game-action request ids prevent replayed mutations and remain private', async () => {
   const [alice, bob] = await createUsers('idempotent-actions', ['Alice', 'Bob']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
   const requestId = crypto.randomUUID();
   const action = { gameId: game.id, held: falseHeld, requestId, type: 'roll' };
 
@@ -688,7 +688,7 @@ Deno.test('atomic move commits reject stale writes and roll back failed child re
 
 Deno.test('taunts are available only after the sender finishes the latest turn', async () => {
   const [alice, bob] = await createUsers('post-turn-taunts', ['Alice', 'Bob']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
 
   const beforeTurn = await invokeGameAction(alice, { gameId: game.id, tauntId: 'sucker', type: 'taunt' }, 400);
   assertEquals(beforeTurn.error, 'Finish your turn before sending a taunt.');
@@ -717,7 +717,7 @@ Deno.test('taunts are available only after the sender finishes the latest turn',
 
 Deno.test('post-turn taunts expire when the recipient starts rolling', async () => {
   const [alice, bob] = await createUsers('expired-post-turn-taunts', ['Alice', 'Bob']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
 
   await scratchAndPass(game.id, alice, bob, 'ones');
   await invokeGameAction(bob, { gameId: game.id, held: falseHeld, type: 'roll' });
@@ -728,7 +728,7 @@ Deno.test('post-turn taunts expire when the recipient starts rolling', async () 
 
 Deno.test('a missed-punch taunt remains available when the puncher is the active player', async () => {
   const [alice, bob] = await createUsers('missed-punch-taunts', ['Alice', 'Bob']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
   const afterTurn = await scratchAndPass(game.id, alice, bob, 'ones');
   assertString(afterTurn.last_turn_id);
 
@@ -749,7 +749,7 @@ Deno.test('a missed-punch taunt remains available when the puncher is the active
 
 Deno.test('game-action rejects direct writes, token spoofing, and action floods', async () => {
   const [alice, bob] = await createUsers('action-abuse', ['Alice', 'Bob']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
 
   const directGameWrite = await alice.client.from('games').update({ status: 'complete' }).eq('id', game.id);
   assertNoError(directGameWrite.error);
@@ -845,7 +845,7 @@ Deno.test('game-action removes open invites and hides started games from the act
   );
   assertEquals(deletedInvite, null);
 
-  const activeGame = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' }))
+  const activeGame = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' }))
     .game as GameRow;
   const removedGame = await invokeGameAction(alice, { gameId: activeGame.id, type: 'remove_game' });
   assertEquals(removedGame.removedGameId, activeGame.id);
@@ -872,23 +872,16 @@ Deno.test('game-action removes open invites and hides started games from the act
 Deno.test('an unanswered game can be cancelled by its starter or declined by its recipient', async () => {
   const [alice, bob] = await createUsers('cancel-games', ['Alice', 'Bob']);
 
+  // The challenged player goes first, so they decide before seeing any dice.
   const unplayed = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  assertEquals(unplayed.current_player_id, bob.id);
   const cancelled = await invokeGameAction(alice, { gameId: unplayed.id, type: 'cancel_game' });
   assertEquals(cancelled.removedGameId, unplayed.id);
   assertEquals(cancelled.notificationProfileIds, undefined);
   assertEquals(await selectMaybe(admin.from('games').select('id').eq('id', unplayed.id).maybeSingle()), null);
 
-  // Once the starter moves, only the recipient can back out. Otherwise a starter
-  // could keep starting games and cancelling them until a good first roll.
-  const rolled = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
-  await invokeGameAction(alice, { gameId: rolled.id, held: falseHeld, type: 'roll' });
-  const starterMoved = 'Games can only be cancelled before either player makes a move.';
-  assertEquals((await invokeGameAction(alice, { gameId: rolled.id, type: 'cancel_game' }, 400)).error, starterMoved);
-  assertEquals((await invokeGameAction(bob, { gameId: rolled.id, type: 'cancel_game' })).removedGameId, rolled.id);
-
   const declinedGame = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' }))
     .game as GameRow;
-  await scratchAndPass(declinedGame.id, alice, bob, 'ones');
   const declined = await invokeGameAction(bob, { gameId: declinedGame.id, type: 'cancel_game' });
   assertEquals(declined.removedGameId, declinedGame.id);
   assertEquals(declined.declinedByName, 'Bob');
@@ -897,15 +890,22 @@ Deno.test('an unanswered game can be cancelled by its starter or declined by its
   assertEquals(await selectMany(admin.from('player_blocks').select('blocker_id').eq('blocker_id', bob.id)), []);
 
   // Once the recipient moves, the game is underway for both players.
+  const starterMoved = 'Games can only be cancelled before either player makes a move.';
+  const recipientMoved = 'Games can only be declined before either player makes a move.';
   const answered = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
-  await scratchAndPass(answered.id, alice, bob, 'ones');
   await invokeGameAction(bob, { gameId: answered.id, held: falseHeld, type: 'roll' });
   assertEquals((await invokeGameAction(alice, { gameId: answered.id, type: 'cancel_game' }, 400)).error, starterMoved);
-  assertEquals(
-    (await invokeGameAction(bob, { gameId: answered.id, type: 'cancel_game' }, 400)).error,
-    'Games can only be declined before you make a move.',
-  );
+  assertEquals((await invokeGameAction(bob, { gameId: answered.id, type: 'cancel_game' }, 400)).error, recipientMoved);
   assertEquals((await loadGameRow(answered.id)).id, answered.id);
+
+  // Games from before the challenged player went first had the starter play
+  // turn one. Once the starter has moved, the recipient can't back out.
+  const legacy = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const starterSeat = legacy.state.players.find((player) => player.id === alice.id)!;
+  starterSeat.scorecard.ones = 3;
+  assertNoError((await admin.from('games').update({ state: legacy.state }).eq('id', legacy.id)).error);
+  assertEquals((await invokeGameAction(bob, { gameId: legacy.id, type: 'cancel_game' }, 400)).error, recipientMoved);
+  assertEquals((await invokeGameAction(alice, { gameId: legacy.id, type: 'cancel_game' }, 400)).error, starterMoved);
 
   // Open invites are removed with remove_game instead.
   const invite = await invokeGameAction(alice, { type: 'create_invite' });
@@ -928,8 +928,7 @@ Deno.test('declining with a block stops new games both ways until the blocker un
   const [alice, bob, charlie] = await createUsers('block-games', ['Alice', 'Bob', 'Charlie']);
   const original = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
   const underway = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
-  await scratchAndPass(underway.id, alice, bob, 'ones');
-  await invokeGameAction(bob, { gameId: underway.id, held: falseHeld, type: 'roll' });
+  await scratchAndPass(underway.id, bob, alice, 'ones');
 
   const declined = await invokeGameAction(bob, { blockOpponent: true, gameId: original.id, type: 'cancel_game' });
   assertEquals(declined.removedGameId, original.id);
@@ -951,7 +950,7 @@ Deno.test('declining with a block stops new games both ways until the blocker un
   );
   // Others are unaffected, and so is the game already underway.
   await invokeGameAction(charlie, { inviteCode: aliceInvite.inviteCode, type: 'accept_invite' });
-  await invokeGameAction(bob, { gameId: underway.id, held: falseHeld, type: 'roll' });
+  await invokeGameAction(alice, { gameId: underway.id, held: falseHeld, type: 'roll' });
 
   // Only the blocker can see or remove the block, and nobody can block for someone else.
   assertEquals(await selectMany(bob.client.from('player_blocks').select('blocked_id')), [{ blocked_id: alice.id }]);
@@ -976,7 +975,7 @@ Deno.test('declining with a block stops new games both ways until the blocker un
 
 Deno.test('game-action jabs the current player only after the wait window and cooldown', async () => {
   const [alice, bob] = await createUsers('nudge-turn', ['Alice', 'Bob']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
 
   const currentPlayerNudge = await invokeGameAction(alice, { gameId: game.id, type: 'nudge_turn' }, 400);
   assertEquals(currentPlayerNudge.error, 'It is your turn.');
@@ -1004,11 +1003,11 @@ Deno.test('Jab cooldown is atomic across games and remains scoped to the sender 
   const [alice, bob, charlie] = await createUsers('jab-recipient', ['Alice', 'Bob', 'Charlie']);
   const games: GameRow[] = [];
   for (let index = 0; index < 3; index++) {
-    games.push((await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow);
+    games.push((await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow);
   }
-  const otherOpponentGame = (await invokeGameAction(charlie, { opponentProfileId: bob.id, type: 'create_game' }))
+  const otherOpponentGame = (await invokeGameAction(bob, { opponentProfileId: charlie.id, type: 'create_game' }))
     .game as GameRow;
-  const reverseGame = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' }))
+  const reverseGame = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' }))
     .game as GameRow;
   await delay(1_100);
 
@@ -1089,7 +1088,7 @@ Deno.test('Jab cooldown is atomic across games and remains scoped to the sender 
 
 Deno.test('direct Punch throws cannot choose their own odds', async () => {
   const [alice, bob, outsider] = await createUsers('direct-punch', ['Alice', 'Bob', 'Outsider']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
   await invokeGameAction(alice, { gameId: game.id, type: 'roll' });
   const scored = (await invokeGameAction(alice, { gameId: game.id, type: 'score_category', category: 'sucker' }))
     .game as GameRow;
@@ -1129,7 +1128,7 @@ Deno.test('direct Punch throws cannot choose their own odds', async () => {
 
 Deno.test('old clients keep playing after an updated client counterpunches', async () => {
   const [alice, bob] = await createUsers('mixed-version-punch', ['Alice', 'Bob']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
   await invokeGameAction(alice, { gameId: game.id, type: 'roll' });
   const first = (await invokeGameAction(alice, { gameId: game.id, type: 'score_category', category: 'ones' }))
     .game as GameRow;
@@ -1168,7 +1167,7 @@ Deno.test('old clients keep playing after an updated client counterpunches', asy
 
 Deno.test('updated Punch clients must prepare a chance before throwing', async () => {
   const [alice, bob] = await createUsers('legacy-punch', ['Alice', 'Bob']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
   await invokeGameAction(alice, { gameId: game.id, type: 'roll' });
   const scored = (await invokeGameAction(alice, { gameId: game.id, type: 'score_category', category: 'sucker' }))
     .game as GameRow;
@@ -1189,7 +1188,7 @@ Deno.test('updated Punch clients must prepare a chance before throwing', async (
 });
 Deno.test('Sucker Punch displays one authoritative chance across preparation, retries, and throwing', async () => {
   const [alice, bob, outsider] = await createUsers('punch-prepare', ['Alice', 'Bob', 'Outsider']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
   await invokeGameAction(alice, { gameId: game.id, held: falseHeld, type: 'roll' });
   const scored = (
     await invokeGameAction(alice, {
@@ -1247,7 +1246,7 @@ Deno.test('Sucker Punch displays one authoritative chance across preparation, re
 Deno.test('game-action preserves token accounting when mulligan races other turn actions', async () => {
   const [alice, bob] = await createUsers('mixed-mulligan', ['Alice', 'Bob']);
   for (const type of ['roll', 'extra_roll', 'score_category', 'scratch_category']) {
-    const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+    const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
     await invokeGameAction(alice, { gameId: game.id, type: 'roll' });
     const results = await Promise.all(
       ['mulligan', type].map(async (actionType) => {
@@ -1307,7 +1306,7 @@ Deno.test('game-action preserves token accounting when mulligan races other turn
 
 Deno.test('game state transaction rejects stale writes and cannot be called by players', async () => {
   const [alice, bob] = await createUsers('game-transaction', ['Alice', 'Bob']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
   const args = {
     target_game_id: game.id,
     expected_updated_at: game.updated_at,
@@ -1333,7 +1332,7 @@ Deno.test('game state transaction rejects stale writes and cannot be called by p
 
 Deno.test('game-action charges every accepted concurrent mulligan exactly once', async () => {
   const [alice, bob] = await createUsers('concurrent-mulligan', ['Alice', 'Bob']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
   const requests = Array.from({ length: 3 }, () => ({
     gameId: game.id,
     requestId: crypto.randomUUID(),
@@ -1395,7 +1394,7 @@ Deno.test('game-action charges every accepted concurrent mulligan exactly once',
 
 Deno.test('game-action allows repeated active-turn mulligans before and after rolling', async () => {
   const [alice, bob] = await createUsers('active-mulligan', ['Alice', 'Bob']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
 
   const wrongTurn = await invokeGameAction(bob, { gameId: game.id, type: 'mulligan' }, 400);
   assertEquals(wrongTurn.error, 'It is not your turn.');
@@ -1453,7 +1452,7 @@ Deno.test(
   'game-action mulligan at turn start preserves the opponent score and closes the response window',
   async () => {
     const [alice, bob] = await createUsers('response-mulligan', ['Alice', 'Bob']);
-    const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+    const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
     await invokeGameAction(alice, { gameId: game.id, held: falseHeld, type: 'roll' });
     const scored = (await invokeGameAction(alice, { gameId: game.id, category: 'sucker', type: 'score_category' }))
       .game as GameRow;
@@ -1473,7 +1472,7 @@ Deno.test(
 );
 Deno.test('game-action persists extra roll, mulligan, and sucker punch chance state', async () => {
   const [alice, bob] = await createUsers('token-actions', ['Alice', 'Bob']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
 
   for (let rollIndex = 0; rollIndex < 4; rollIndex += 1) {
     await invokeGameAction(alice, { gameId: game.id, held: falseHeld, type: 'roll' });
@@ -1601,7 +1600,7 @@ for (const hits of [1, 2, 3]) {
       `revenge after ${hits} hit(s) persists and is consumed once on a ${landed ? 'hit' : 'miss'}`,
       async () => {
         const [alice, bob] = await createUsers(`revenge-${hits}-${landed}`, ['Alice', 'Bob']);
-        let game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+        let game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
         for (let hit = 1; hit <= hits; hit++) {
           await invokeGameAction(alice, { gameId: game.id, type: 'roll' });
           game = (await invokeGameAction(alice, { gameId: game.id, category: 'ones', type: 'score_category' }))
@@ -1775,7 +1774,7 @@ Deno.test('counterpunch expires when passing, rolling, buying a roll, or scratch
 
 async function createCounterpunchWindow(prefix: string) {
   const [alice, bob] = await createUsers(prefix, ['Alice', 'Bob']);
-  let game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  let game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
   await invokeGameAction(alice, { gameId: game.id, type: 'roll' });
   game = (await invokeGameAction(alice, { gameId: game.id, category: 'ones', type: 'score_category' })).game as GameRow;
   const missed = await missTestPunch(bob, game);
@@ -1809,7 +1808,7 @@ async function missTestPunch(actor: TestUser, game: GameRow) {
 
 Deno.test('game-action scoring zero does not award a sucker token', async () => {
   const [alice, bob] = await createUsers('zero-score-token', ['Alice', 'Bob']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
   const scoringState: GameState = {
     ...game.state,
     dice: [1, 2, 3, 4, 5],
@@ -1835,7 +1834,7 @@ Deno.test('game-action scoring zero does not award a sucker token', async () => 
 Deno.test('game-action awards extra Sucker bonuses only after scoring Sucker, never after a scratch', async () => {
   const [alice, bob] = await createUsers('extra-sucker-eligibility', ['Alice', 'Bob']);
   for (const scratched of [true, false]) {
-    let game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+    let game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
     if (!scratched) {
       const state: GameState = { ...game.state, dice: [5, 5, 5, 5, 5], phase: 'scoring', rollNumber: 1 };
       assertNoError((await admin.from('games').update({ state }).eq('id', game.id)).error);
@@ -1866,7 +1865,7 @@ Deno.test('game-action awards extra Sucker bonuses only after scoring Sucker, ne
 
 Deno.test('game-action lets a punched player replay instead of blocking', async () => {
   const [alice, bob] = await createUsers('punch-replay', ['Alice', 'Bob']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
 
   await invokeGameAction(alice, { gameId: game.id, held: falseHeld, type: 'roll' });
   const firstScore = (
@@ -1920,7 +1919,7 @@ Deno.test('game-action lets a punched player replay instead of blocking', async 
 
 Deno.test('game-action scratches, pass responses, game completion, and stats are written end to end', async () => {
   const [alice, bob, charlie] = await createUsers('completion', ['Alice', 'Bob', 'Charlie']);
-  const created = await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' });
+  const created = await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' });
   const gameId = (created.game as GameRow).id;
   let latestGame = created.game as GameRow;
   latestGame.state.players[0].revengePunchDiscount = 1;
@@ -2158,9 +2157,9 @@ Deno.test('game-action scratches, pass responses, game completion, and stats are
 
 Deno.test("Sucker Spree counts Sucker turns in a row across all of a player's games", async () => {
   const [alice, bob] = await createUsers('sucker-spree', ['Alice', 'Bob']);
-  const first = ((await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow)
+  const first = ((await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow)
     .id;
-  const second = ((await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow)
+  const second = ((await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow)
     .id;
 
   // The fixed test die rolls a Sucker on every turn that rolls.
@@ -2202,9 +2201,9 @@ Deno.test("Sucker Spree counts Sucker turns in a row across all of a player's ga
   );
 });
 
-Deno.test('game-action creates one rematch and alternates the first player', async () => {
+Deno.test('game-action creates one rematch, and whoever did not ask for it goes first', async () => {
   const [alice, bob] = await createUsers('rematch', ['Alice', 'Bob']);
-  const created = await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' });
+  const created = await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' });
   const originalGameId = (created.game as GameRow).id;
   let completedGame = created.game as GameRow;
 
@@ -2224,10 +2223,11 @@ Deno.test('game-action creates one rematch and alternates the first player', asy
 
   assertEquals(aliceRematch.id, bobRematch.id);
   assertEquals(aliceRematch.rematch_of_game_id, originalGameId);
-  assertEquals(aliceRematch.current_player_id, bob.id);
+  const [requester, challenged] = aliceRematch.created_by === alice.id ? [alice, bob] : [bob, alice];
+  assertEquals(aliceRematch.current_player_id, challenged.id);
   assertEquals(
     aliceRematch.state.players.map((player) => player.id),
-    [bob.id, alice.id],
+    [challenged.id, requester.id],
   );
 
   const rematchGames = await selectMany<GameRow>(
@@ -2240,7 +2240,7 @@ Deno.test('game-action creates one rematch and alternates the first player', asy
   );
   assertEquals(
     rematchPlayers.map((player) => player.player_id),
-    [bob.id, alice.id],
+    [challenged.id, requester.id],
   );
 
   const rematchActions = await loadActions(aliceRematch.id);
@@ -2251,8 +2251,8 @@ Deno.test('game-action creates one rematch and alternates the first player', asy
 
   let completedRematch = aliceRematch;
   for (const category of scoreCategories) {
-    completedRematch = await scratchAndPass(aliceRematch.id, bob, alice, category);
-    completedRematch = await scratchAndPass(aliceRematch.id, alice, bob, category);
+    completedRematch = await scratchAndPass(aliceRematch.id, challenged, requester, category);
+    completedRematch = await scratchAndPass(aliceRematch.id, requester, challenged, category);
   }
   assertEquals(completedRematch.status, 'complete');
 
@@ -2269,12 +2269,13 @@ Deno.test('game-action creates one rematch and alternates the first player', asy
     true,
   );
 
-  const secondRematch = (await invokeGameAction(bob, { gameId: aliceRematch.id, type: 'rematch_game' }))
+  // The same player asking again still lets the other go first.
+  const secondRematch = (await invokeGameAction(requester, { gameId: aliceRematch.id, type: 'rematch_game' }))
     .game as GameRow;
-  assertEquals(secondRematch.current_player_id, alice.id);
+  assertEquals(secondRematch.current_player_id, challenged.id);
   assertEquals(
     secondRematch.state.players.map((player) => player.id),
-    [alice.id, bob.id],
+    [challenged.id, requester.id],
   );
 });
 
@@ -2302,7 +2303,7 @@ Deno.test('rage quit forfeits to the opponent, publicly salts the quitter, and s
     );
   }
 
-  const created = await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' });
+  const created = await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' });
   const gameId = (created.game as GameRow).id;
   const startingState = (created.game as GameRow).state;
   // Bob is ahead with a counterpunch and revenge in hand, and it is Alice's turn.
@@ -2517,7 +2518,7 @@ Deno.test(
         ).error,
       );
     }
-    const created = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+    const created = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
     const gameId = created.id;
     assertEquals(created.current_player_id, alice.id);
     // Alice leads, so only the forfeit can make Bob the winner.
@@ -2631,7 +2632,7 @@ Deno.test(
 
 Deno.test('forfeit warnings go out once each, and passing the turn restarts the clock', async () => {
   const [alice, bob] = await createUsers('turn-timeout-warnings', ['Alice', 'Bob']);
-  const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
   const warnedHere = (sweep: InactivitySweep) => sweep.warned.filter((warning) => warning.gameId === game.id);
 
   await setTurnStartedAt(game.id, daysAgo(22.9));
@@ -2667,7 +2668,7 @@ Deno.test('forfeit warnings go out once each, and passing the turn restarts the 
 Deno.test('a move racing the forfeit sweep and the forfeit never both commit', async () => {
   for (let round = 0; round < 3; round += 1) {
     const [alice, bob] = await createUsers(`turn-timeout-race-${round}`, ['Alice', 'Bob']);
-    const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+    const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
     await invokeGameAction(alice, { gameId: game.id, held: falseHeld, type: 'roll' });
     await setTurnStartedAt(game.id, daysAgo(31));
 

@@ -21,10 +21,12 @@ test('Before anyone moves, the starter can cancel and the recipient can decline'
   assert.equal(roleFor(game, 'stranger'), null);
 });
 
-test('A starter who has rolled cannot cancel, but the recipient can still decline', () => {
+// Older games had the starter go first. Seeing their roll must not let the
+// recipient back out.
+test('Once the starter has moved, neither player can back out', () => {
   const rolled = startedGame(rollCurrentDice(createGame(['Starter', 'Recipient'])));
   assert.equal(roleFor(rolled, starterId), null);
-  assert.equal(roleFor(rolled, recipientId), 'recipient');
+  assert.equal(roleFor(rolled, recipientId), null);
 
   const state = createGame(['Starter', 'Recipient']);
   const scored = startedGame({
@@ -33,7 +35,7 @@ test('A starter who has rolled cannot cancel, but the recipient can still declin
     players: [{ ...state.players[0], scorecard: { ...state.players[0].scorecard, ones: 3 } }, state.players[1]],
   });
   assert.equal(roleFor(scored, starterId), null);
-  assert.equal(roleFor(scored, recipientId), 'recipient');
+  assert.equal(roleFor(scored, recipientId), null);
 });
 
 test('Any recipient move answers the game for both players', () => {

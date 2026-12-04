@@ -1,9 +1,12 @@
-// A game started against someone waits on them to answer it by playing. Until
-// they make a move, they can decline it. A game that began as an invite link
-// or code can't be declined or cancelled: the player who joined chose to play. The starter can cancel it only while
-// neither player has moved, so nobody can fish for a good first roll by
-// starting games and cancelling the bad ones. Either way the game is deleted
-// for both players and never counts.
+// A game started against someone waits on them to answer it by playing. They
+// go first, and until they make a move, they can decline it, so they decide
+// before seeing any of the starter's dice. The starter can cancel it until
+// then too. Once either player has moved, neither can back out: the starter
+// can't fish for a good first roll by cancelling bad ones, and the recipient
+// can't dodge a game after seeing the starter's roll (games that began before
+// the recipient went first). A game that began as an invite link or code can't
+// be declined or cancelled: the player who joined chose to play. Either way the
+// game is deleted for both players and never counts.
 //
 // Kept free of imports so the app and the Edge Function share one copy.
 export type GameCancelRole = 'starter' | 'recipient';
@@ -42,8 +45,8 @@ export function getGameCancelRole(
   const recipientIndex = state.players.findIndex((player) => player.id !== game.created_by);
   if (starterIndex < 0 || recipientIndex < 0) return null;
   if (hasPlayerMoved(game, recipientIndex, startingSuckerTokens)) return null;
-  if (profileId !== game.created_by) return 'recipient';
-  return hasPlayerMoved(game, starterIndex, startingSuckerTokens) ? null : 'starter';
+  if (hasPlayerMoved(game, starterIndex, startingSuckerTokens)) return null;
+  return profileId === game.created_by ? 'starter' : 'recipient';
 }
 
 // Every move leaves a trace in the state: a roll in progress, a filled

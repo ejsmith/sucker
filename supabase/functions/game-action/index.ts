@@ -833,7 +833,7 @@ function buildNotificationContent(
     case 'create_game':
     case 'rematch_game':
       return {
-        body: `${actorName} started a game with you.`,
+        body: `${actorName} started a game with you. You go first.`,
         title: 'New Sucker! game',
       };
     case 'accept_invite':
@@ -1134,10 +1134,12 @@ async function createRemoteGame(
     throw new Error('Unable to load both players.');
   }
 
+  // The challenged player goes first, so they decide whether to play before
+  // seeing any of the starter's dice (see shared/gameCancellation.ts).
   const gameId = crypto.randomUUID();
   const state = createGameState(gameId, [
-    { id: actorProfile.id, name: actorProfile.display_name },
     { id: opponentProfile.id, name: opponentProfile.display_name },
+    { id: actorProfile.id, name: actorProfile.display_name },
   ]);
 
   mutationState.mayHaveWritten = true;
@@ -1145,7 +1147,7 @@ async function createRemoteGame(
     .from('games')
     .insert({
       created_by: actorId,
-      current_player_id: actorId,
+      current_player_id: opponentId,
       id: gameId,
       state,
       status: 'active',
@@ -1160,13 +1162,13 @@ async function createRemoteGame(
   const { error: playersError } = await admin.from('game_players').insert([
     {
       game_id: gameId,
-      player_id: actorId,
+      player_id: opponentId,
       seat_index: 0,
       sucker_tokens: startingSuckerTokens,
     },
     {
       game_id: gameId,
-      player_id: opponentId,
+      player_id: actorId,
       seat_index: 1,
       sucker_tokens: startingSuckerTokens,
     },
@@ -1200,26 +1202,20 @@ async function createRematchGame(
 
   const { data: gamePlayers, error: playersError } = await admin
     .from('game_players')
-    .select('player_id, seat_index')
-    .eq('game_id', originalGameId)
-    .order('seat_index');
+    .select('player_id')
+    .eq('game_id', originalGameId);
 
   if (playersError) {
     throw playersError;
   }
-  if (!gamePlayers || gamePlayers.length !== 2) {
+  const rematchOpponentId = gamePlayers?.find((player) => player.player_id !== actorId)?.player_id;
+  if (!gamePlayers || gamePlayers.length !== 2 || !rematchOpponentId) {
     throw new Error('Both players need profiles before starting a rematch.');
   }
 
-  const firstPlayer = gamePlayers.find((player) => player.seat_index === 1);
-  const secondPlayer = gamePlayers.find((player) => player.seat_index === 0);
-  if (!firstPlayer || !secondPlayer) {
-    throw new Error('Unable to determine rematch player order.');
-  }
-
-  const rematchPlayerIds = [firstPlayer.player_id, secondPlayer.player_id];
-  const rematchOpponentId = rematchPlayerIds.find((playerId) => playerId !== actorId);
-  if (rematchOpponentId) await assertPlayersCanStartGame(admin, actorId, rematchOpponentId);
+  // Like any new game, the player who didn't ask goes first.
+  const rematchPlayerIds = [rematchOpponentId, actorId];
+  await assertPlayersCanStartGame(admin, actorId, rematchOpponentId);
   const { data: profiles, error: profileError } = await admin
     .from('profiles')
     .select('id, display_name')
@@ -1488,7 +1484,7 @@ async function cancelUnansweredGame(
           ? "Invite games can't be declined or cancelled."
           : game.created_by === actorId
             ? 'Games can only be cancelled before either player makes a move.'
-            : 'Games can only be declined before you make a move.',
+            : 'Games can only be declined before either player makes a move.',
     );
   }
 
