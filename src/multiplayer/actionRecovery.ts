@@ -104,6 +104,7 @@ export function getActionKey(action: MultiplayerAction) {
     case 'accept_invite':
       return JSON.stringify([action.type, action.inviteCode.trim().toUpperCase()]);
     case 'remove_game':
+    case 'cancel_game':
     case 'rematch_game':
     case 'nudge_turn':
     case 'taunt':

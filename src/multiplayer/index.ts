@@ -1,4 +1,5 @@
 export * from './auth';
+export * from './blocks';
 export * from './computerStats';
 export * from './env';
 export * from './games';

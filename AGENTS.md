@@ -24,6 +24,8 @@ Keep this file concise. Put durable project rules here; put detailed gameplay/de
 - Sucker Blocker is retired; do not add new blocker gameplay.
 - Scratching a category awards 1 token.
 - A player who does not finish their turn within 30 days of it becoming theirs forfeits; mid-turn actions never reset the clock, and hidden games still count. Push warnings go out at 7 days and 1 day left. Stats treat it like a Rage Quit forfeit (record and rating only), but it is not a rage quit: no salt, rage-quit counts, or rage-quit defeats. Constants live in `shared/turnTimeout.ts`.
+- A game started against someone (`create_game`/`rematch_game`) can be declined by its recipient until they make a move, and cancelled by its starter only while neither player has moved (no fishing for a good first roll). Either way `cancel_game` deletes it for both and it never counts. The rule lives in `shared/gameCancellation.ts`.
+- A player block (`player_blocks`) stops new games, rematches and invite joins in both directions; games already underway continue.
 - Sucker Deal may sacrifice any unfilled category before rolling, including either player's first turn. Do not add warnings, confirmations, or restrictions to prevent poor strategic choices.
 
 ## App And Stack

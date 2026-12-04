@@ -869,6 +869,111 @@ Deno.test('game-action removes open invites and hides started games from the act
   assertEquals(hiddenPlayerAction.error, 'You are not a player in this game.');
 });
 
+Deno.test('an unanswered game can be cancelled by its starter or declined by its recipient', async () => {
+  const [alice, bob] = await createUsers('cancel-games', ['Alice', 'Bob']);
+
+  const unplayed = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const cancelled = await invokeGameAction(alice, { gameId: unplayed.id, type: 'cancel_game' });
+  assertEquals(cancelled.removedGameId, unplayed.id);
+  assertEquals(cancelled.notificationProfileIds, undefined);
+  assertEquals(await selectMaybe(admin.from('games').select('id').eq('id', unplayed.id).maybeSingle()), null);
+
+  // Once the starter moves, only the recipient can back out. Otherwise a starter
+  // could keep starting games and cancelling them until a good first roll.
+  const rolled = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  await invokeGameAction(alice, { gameId: rolled.id, held: falseHeld, type: 'roll' });
+  const starterMoved = 'Games can only be cancelled before either player makes a move.';
+  assertEquals((await invokeGameAction(alice, { gameId: rolled.id, type: 'cancel_game' }, 400)).error, starterMoved);
+  assertEquals((await invokeGameAction(bob, { gameId: rolled.id, type: 'cancel_game' })).removedGameId, rolled.id);
+
+  const declinedGame = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' }))
+    .game as GameRow;
+  await scratchAndPass(declinedGame.id, alice, bob, 'ones');
+  const declined = await invokeGameAction(bob, { gameId: declinedGame.id, type: 'cancel_game' });
+  assertEquals(declined.removedGameId, declinedGame.id);
+  assertEquals(declined.declinedByName, 'Bob');
+  assertEquals(declined.notificationProfileIds, [alice.id]);
+  assertEquals(await selectMaybe(admin.from('games').select('id').eq('id', declinedGame.id).maybeSingle()), null);
+  assertEquals(await selectMany(admin.from('player_blocks').select('blocker_id').eq('blocker_id', bob.id)), []);
+
+  // Once the recipient moves, the game is underway for both players.
+  const answered = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  await scratchAndPass(answered.id, alice, bob, 'ones');
+  await invokeGameAction(bob, { gameId: answered.id, held: falseHeld, type: 'roll' });
+  assertEquals((await invokeGameAction(alice, { gameId: answered.id, type: 'cancel_game' }, 400)).error, starterMoved);
+  assertEquals(
+    (await invokeGameAction(bob, { gameId: answered.id, type: 'cancel_game' }, 400)).error,
+    'Games can only be declined before you make a move.',
+  );
+  assertEquals((await loadGameRow(answered.id)).id, answered.id);
+
+  // Open invites are removed with remove_game instead.
+  const invite = await invokeGameAction(alice, { type: 'create_invite' });
+  const openInvite = await invokeGameAction(alice, { gameId: (invite.game as GameRow).id, type: 'cancel_game' }, 400);
+  assertEquals(openInvite.error, "Invite games can't be declined or cancelled.");
+
+  // Whoever joins an invite chose to play, so neither side can back out.
+  const accepted = (await invokeGameAction(bob, { inviteCode: invite.inviteCode, type: 'accept_invite' }))
+    .game as GameRow;
+  assertEquals(accepted.from_invite, true);
+  for (const player of [alice, bob]) {
+    assertEquals(
+      (await invokeGameAction(player, { gameId: accepted.id, type: 'cancel_game' }, 400)).error,
+      "Invite games can't be declined or cancelled.",
+    );
+  }
+});
+
+Deno.test('declining with a block stops new games both ways until the blocker unblocks', async () => {
+  const [alice, bob, charlie] = await createUsers('block-games', ['Alice', 'Bob', 'Charlie']);
+  const original = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  const underway = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;
+  await scratchAndPass(underway.id, alice, bob, 'ones');
+  await invokeGameAction(bob, { gameId: underway.id, held: falseHeld, type: 'roll' });
+
+  const declined = await invokeGameAction(bob, { blockOpponent: true, gameId: original.id, type: 'cancel_game' });
+  assertEquals(declined.removedGameId, original.id);
+
+  const blockedByBob = 'This player is not accepting games from you.';
+  const bobBlocked = 'You blocked this player. Unblock them from your profile to play.';
+  assertEquals(
+    (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' }, 400)).error,
+    blockedByBob,
+  );
+  assertEquals(
+    (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' }, 400)).error,
+    bobBlocked,
+  );
+  const aliceInvite = await invokeGameAction(alice, { type: 'create_invite' });
+  assertEquals(
+    (await invokeGameAction(bob, { inviteCode: aliceInvite.inviteCode, type: 'accept_invite' }, 400)).error,
+    bobBlocked,
+  );
+  // Others are unaffected, and so is the game already underway.
+  await invokeGameAction(charlie, { inviteCode: aliceInvite.inviteCode, type: 'accept_invite' });
+  await invokeGameAction(bob, { gameId: underway.id, held: falseHeld, type: 'roll' });
+
+  // Only the blocker can see or remove the block, and nobody can block for someone else.
+  assertEquals(await selectMany(bob.client.from('player_blocks').select('blocked_id')), [{ blocked_id: alice.id }]);
+  assertEquals(await selectMany(alice.client.from('player_blocks').select('blocked_id')), []);
+  const { error: spoofError } = await alice.client
+    .from('player_blocks')
+    .insert({ blocked_id: charlie.id, blocker_id: bob.id });
+  assertEquals(Boolean(spoofError), true);
+  await alice.client.from('player_blocks').delete().eq('blocker_id', bob.id);
+  assertEquals((await selectMany(admin.from('player_blocks').select('blocker_id').eq('blocker_id', bob.id))).length, 1);
+
+  const { error: unblockError } = await bob.client
+    .from('player_blocks')
+    .delete()
+    .eq('blocker_id', bob.id)
+    .eq('blocked_id', alice.id);
+  assertNoError(unblockError);
+  const rematchable = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' }))
+    .game as GameRow;
+  assertEquals(rematchable.created_by, alice.id);
+});
+
 Deno.test('game-action jabs the current player only after the wait window and cooldown', async () => {
   const [alice, bob] = await createUsers('nudge-turn', ['Alice', 'Bob']);
   const game = (await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow;

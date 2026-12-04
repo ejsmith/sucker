@@ -39,6 +39,8 @@ create table public.games (
   current_player_id uuid references public.profiles(id),
   winner_id uuid references public.profiles(id),
   rematch_of_game_id uuid unique references public.games(id) on delete set null,
+  -- Began as an invite link or code, so the player who joined can't decline it.
+  from_invite boolean not null default false,
   state jsonb not null,
   last_turn_id uuid,
   -- When the current player's turn began. Only a turn change resets it. A turn
@@ -2646,3 +2648,39 @@ select cron.schedule(
   '43 * * * *',
   $$select public.request_inactive_game_sweep()$$
 );
+
+-- A player can block someone from starting games with them. A block works both
+-- ways for new games: neither player can start a game, rematch or join an
+-- invite with the other. Games already underway are left alone. Only the
+-- blocker can see or remove their block; the game-action function checks
+-- blocks with the service role.
+
+create table public.player_blocks (
+  blocker_id uuid not null references public.profiles(id) on delete cascade,
+  blocked_id uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (blocker_id, blocked_id),
+  check (blocker_id <> blocked_id)
+);
+
+create index player_blocks_blocked_idx on public.player_blocks (blocked_id);
+
+alter table public.player_blocks enable row level security;
+revoke all on public.player_blocks from anon, authenticated;
+grant select, insert, delete on public.player_blocks to authenticated;
+grant all on public.player_blocks to service_role;
+
+create policy "Players can see who they blocked"
+on public.player_blocks for select
+to authenticated
+using ((select auth.uid()) = blocker_id);
+
+create policy "Players can block other players"
+on public.player_blocks for insert
+to authenticated
+with check ((select auth.uid()) = blocker_id);
+
+create policy "Players can unblock players"
+on public.player_blocks for delete
+to authenticated
+using ((select auth.uid()) = blocker_id);
