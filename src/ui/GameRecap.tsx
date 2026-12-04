@@ -171,9 +171,10 @@ export function GameOverHighlights({
   const highlights = recap ? getRecapHighlights(recap, home, opponent, maxShown) : [];
   const shown = highlights.slice(0, maxShown);
   const hidden = highlights.length - shown.length;
-  // Room for a full list (each row a name and two lines) and the "more" link,
-  // kept from the start so the Game Over buttons never move under a finger.
-  const reservedHeight = maxShown * (small(unit, 16) + 2 * small(unit, 14) + unit(6)) + small(unit, 16);
+  // Room for a typical full list (each row a name and one line) and the "more"
+  // link, kept from the start so the Game Over buttons barely move when the
+  // recap arrives. Reserving for every row wrapping left a visible gap.
+  const reservedHeight = maxShown * (small(unit, 16) + small(unit, 14) + unit(6)) + small(unit, 16);
 
   return (
     <View style={[styles.highlights, { gap: unit(6) }]} testID="game-recap-highlights">
