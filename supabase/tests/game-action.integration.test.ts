@@ -1880,8 +1880,10 @@ Deno.test('game-action scratches, pass responses, game completion, and stats are
     latestGame = await scratchAndPass(gameId, bob, alice, category);
     if (index === 5) {
       // The fixed test die rolls five 1s every turn: a Natural, a Sucker on
-      // every turn so far, and back-to-back with each other. They and the sixth
-      // scratch are awarded the moment they happen, not when the game ends.
+      // every turn so far, and back-to-back with each other. Dealing those
+      // Suckers away with the Sucker box still empty is Wrong Box. These and
+      // the sixth scratch are awarded the moment they happen, not when the
+      // game ends.
       assertEquals(latestGame.status === 'complete', false);
       const midGameFeats = await selectMany<{ feat_key: string; player_id: string }>(
         admin.from('player_feats').select('feat_key, player_id').eq('game_id', gameId),
@@ -1910,6 +1912,7 @@ Deno.test('game-action scratches, pass responses, game completion, and stats are
             'sucker_spree_5',
             'sucker_spree_6',
             'three_peat',
+            'wrong_box',
           ],
         );
       }
@@ -1990,7 +1993,15 @@ Deno.test('game-action scratches, pass responses, game completion, and stats are
   const completionFeats = await selectMany<{ feat_key: string; player_id: string }>(
     admin.from('player_feats').select('feat_key, player_id').eq('game_id', gameId),
   );
-  for (const featKey of ['scratch_fever', 'dead_heat', 'double_digits', 'blitz', 'perfect_ten', 'sucker_spree_10']) {
+  for (const featKey of [
+    'scratch_fever',
+    'wrong_box',
+    'dead_heat',
+    'double_digits',
+    'blitz',
+    'perfect_ten',
+    'sucker_spree_10',
+  ]) {
     assertEquals(
       {
         earned: [alice.id, bob.id].every((id) =>
