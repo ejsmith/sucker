@@ -16,9 +16,11 @@ function rememberRecap(gameId: string, recap: RemoteGameRecap) {
 
 type LoadedRecap = { failed: boolean; gameId: string; recap: RemoteGameRecap | null };
 
-// One finished game's recap, read fresh each time the game is opened. Null
-// gameId loads nothing. A copy already seen beats a spinner or an error.
-export function useGameRecap(gameId: string | null) {
+// One finished game's recap, read fresh each time the game is opened and again
+// whenever version changes (a host that watches the game passes its
+// updated_at, so a last word that arrives shows up). Null gameId loads
+// nothing. A copy already seen beats a spinner or an error.
+export function useGameRecap(gameId: string | null, version?: string) {
   const [loaded, setLoaded] = useState<LoadedRecap | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -38,7 +40,7 @@ export function useGameRecap(gameId: string | null) {
     return () => {
       active = false;
     };
-  }, [attempt, gameId]);
+  }, [attempt, gameId, version]);
 
   const current = loaded?.gameId === gameId ? loaded : null;
   const recap = current?.recap ?? (gameId ? (recentRecaps.get(gameId) ?? null) : null);

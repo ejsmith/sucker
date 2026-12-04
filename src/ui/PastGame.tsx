@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import {
   categoryLabels,
+  extraSuckerBonusPoints,
   getWinnerId,
   totalScore,
   upperBonus,
@@ -43,6 +44,7 @@ export function PastGameView({
   onTabChange,
   subjectId,
   tab: shownTab,
+  updatedAt,
   viewerId,
 }: {
   footer?: ReactNode;
@@ -52,9 +54,12 @@ export function PastGameView({
   onTabChange?: (tab: PastGameTab) => void;
   subjectId?: string | null;
   tab?: PastGameTab;
+  // The game's updated_at, when the host keeps it live; a change reloads the
+  // recap so last words that arrive appear.
+  updatedAt?: string;
   viewerId: string | null;
 }) {
-  const { failed, recap, retry } = useGameRecap(gameId);
+  const { failed, recap, retry } = useGameRecap(gameId, updatedAt);
   const [ownTab, setOwnTab] = useState<PastGameTab>('scorecard');
   const tab = shownTab ?? ownTab;
   const setTab = (next: PastGameTab) => {
@@ -395,8 +400,13 @@ function ScoreRow({
 }) {
   const [homeScore, opponentScore] = [home.scorecard[category], opponent.scorecard[category]];
   const format = (value: number | null) => (value === null ? '—' : String(value));
+  // A stored score includes its Sucker bonus. Like the game scorecard, show
+  // the box's own score with the bonus as a +50 badge beside it.
+  const hasBonus = (player: Player) => player.suckerBonusCategories.includes(category);
+  const baseScore = (player: Player, score: number | null) =>
+    score !== null && hasBonus(player) ? score - extraSuckerBonusPoints : score;
   const describe = (player: Player, score: number | null) =>
-    `${format(score)}${player.suckerBonusCategories.includes(category) ? ' plus a 50 point Sucker bonus' : ''}`;
+    `${format(baseScore(player, score))}${hasBonus(player) ? ` plus a ${extraSuckerBonusPoints} point Sucker bonus` : ''}`;
 
   return (
     <View
@@ -429,12 +439,12 @@ function ScoreRow({
           ]}
         >
           <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.cellText, !score && styles.cellZero]}>
-            {format(score)}
+            {format(baseScore(player, score))}
           </Text>
-          {player.suckerBonusCategories.includes(category) ? (
+          {hasBonus(player) ? (
             <View style={styles.bonusBadge}>
               <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={styles.bonusBadgeText}>
-                +50
+                +{extraSuckerBonusPoints}
               </Text>
             </View>
           ) : null}

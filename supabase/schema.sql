@@ -555,8 +555,9 @@ $$;
 revoke all on function public.get_profile_stat_rates(uuid) from public;
 grant execute on function public.get_profile_stat_rates(uuid) to authenticated;
 
--- Older app versions never mark results seen, so only recent ones resurface.
--- Anything older shows under Completed Games as it always did.
+-- Older app versions never mark results seen, so only games changed in the
+-- last week resurface. Anything older shows under Completed Games as it always
+-- did. A last word moves updated_at, so it brings an older game back.
 create or replace function public.get_unseen_game_results()
 returns table (game_id uuid)
 language sql
@@ -571,7 +572,7 @@ as $$
     and player.hidden_at is null
     and player.result_seen_at is null
     and game.status = 'complete'
-    and game.completed_at > now() - interval '7 days';
+    and game.updated_at > now() - interval '7 days';
 $$;
 
 revoke all on function public.get_unseen_game_results() from public, anon;

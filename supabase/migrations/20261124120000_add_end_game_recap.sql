@@ -49,6 +49,26 @@ add constraint turn_actions_action_type_check check (
   )
 );
 
+-- A last word clears the recipient's seen mark, and it has no time limit, so
+-- an old game it lands on must resurface too. Every change to a game moves
+-- updated_at, so the week counts from the latest one, not from completion.
+create or replace function public.get_unseen_game_results()
+returns table (game_id uuid)
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select player.game_id
+  from public.game_players player
+  join public.games game on game.id = player.game_id
+  where player.player_id = (select auth.uid())
+    and player.hidden_at is null
+    and player.result_seen_at is null
+    and game.status = 'complete'
+    and game.updated_at > now() - interval '7 days';
+$$;
+
 -- One finished game, told in full: the final state, both players with their
 -- rating change and feats, every turn, and the actions the recap and trash
 -- talk are built from. Finished games are open to any signed-in player, like

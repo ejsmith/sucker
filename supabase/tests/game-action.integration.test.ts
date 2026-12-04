@@ -2206,7 +2206,18 @@ Deno.test('parting shots allow one last word each, and finished games open to ev
   const freeText = await invokeGameAction(bob, { gameId, lineId: 'You stink', type: 'parting_shot' }, 400);
   assertEquals(freeText.error, 'Choose one of the available lines.');
 
-  await markResultSeen(bob, gameId, finished.updated_at);
+  // Last words have no time limit, so one landing on a game finished long ago
+  // must still bring it back.
+  assertNoError(
+    (
+      await admin
+        .from('games')
+        .update({ completed_at: daysAgo(30) })
+        .eq('id', gameId)
+    ).error,
+  );
+  await markResultSeen(bob, gameId, (await loadGameRow(gameId)).updated_at);
+  assertEquals((await loadUnseenResults(bob)).includes(gameId), false);
   // Both players often answer at once. A line that loses the commit race is
   // replayed, so neither is lost.
   await Promise.all([
@@ -2219,6 +2230,7 @@ Deno.test('parting shots allow one last word each, and finished games open to ev
   assertEquals(said.find((shot) => shot.playerId === bob.id)?.lineId, 'recount');
   // Bob already cleared the result, so Alice's line puts the game back in his list.
   assertEquals((await loadResultSeen(gameId))[bob.id], false);
+  assertEquals((await loadUnseenResults(bob)).includes(gameId), true);
   for (const [user, lineId] of [
     [alice, 'nice-try'],
     [bob, 'rematch-now'],

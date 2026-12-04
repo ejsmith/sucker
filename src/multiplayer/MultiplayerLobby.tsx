@@ -1368,6 +1368,7 @@ export function MultiplayerLobby({
             onOpenPlayer={(player) => openPlayerProfile(player, 'completedGameDetail')}
             onTabChange={setPastGameTab}
             tab={pastGameTab}
+            updatedAt={selectedCompletedGame.updated_at}
             viewerId={activeProfileId}
           />
         ) : (
