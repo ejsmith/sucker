@@ -10,7 +10,6 @@ import {
   type ProfileRecentGamePlayer,
   type ProfileStats,
 } from '../multiplayer/stats';
-import { categoryLabels, scoreCategories, upperBonus } from '../game';
 import { getProfilesByIds } from '../multiplayer/profiles';
 import {
   formatRankLine,
@@ -23,6 +22,7 @@ import {
   type PlayerRanking,
 } from '../multiplayer/community';
 import { PlayerFeatsCard, PlayerRankingsCard } from '../multiplayer/CommunityPages';
+import { formatGameDate, PastGameView, type PastGameTab } from './PastGame';
 import { focusAccessibilityTarget, type AccessibilityTargetRef } from './accessibilityFocus';
 import { BackChevronIcon, CloseIcon } from './ControlIcon';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -278,6 +278,7 @@ type PlayerStatsPageName = 'detail' | 'games' | 'stats';
 type PlayerProfileSection = 'defeats' | 'feats' | 'headToHead' | 'ranks' | 'stats';
 
 type PlayerStatsRoute = {
+  gameTab: PastGameTab;
   games: ProfileRecentGame[];
   page: PlayerStatsPageName;
   profile: PlayerStatsProfile;
@@ -435,10 +436,14 @@ function PlayerStatsPage({
   const [page, setPage] = useState<PlayerStatsPageName>('stats');
   const [routeStack, setRouteStack] = useState<PlayerStatsRoute[]>([]);
   const [selectedGame, setSelectedGame] = useState<ProfileRecentGame | null>(null);
+  const [gameTab, setGameTab] = useState<PastGameTab>('scorecard');
   const [section, setSection] = useState<PlayerProfileSection>('stats');
   const [community, setCommunity] = useState<PlayerCommunity | null>(null);
   const backButtonRef = useRef<AccessibilityTargetRef | null>(null);
   const playerNavigationPendingRef = useRef(false);
+  // Bumped on every Back, so a profile that finishes loading after the player
+  // left the page that asked for it doesn't open.
+  const navigationRef = useRef(0);
   const visibleProfile =
     activeProfile.id === initialProfile.id ? { ...activeProfile, ...initialProfile } : activeProfile;
 
@@ -505,12 +510,13 @@ function PlayerStatsPage({
     );
   }
 
-  async function openPlayer(player: ProfileRecentGamePlayer) {
+  async function openPlayer(player: Pick<ProfileRecentGamePlayer, 'avatarUrl' | 'id' | 'name'>) {
     if (playerNavigationPendingRef.current) return;
     playerNavigationPendingRef.current = true;
 
     setIsLoading(true);
     setMessage(null);
+    const navigation = navigationRef.current;
     const finishNavigation = () => {
       setIsLoading(false);
       requestAnimationFrame(() => {
@@ -520,7 +526,8 @@ function PlayerStatsPage({
     await loadPlayerStatsProfile(player.id, currentUserProfileId, player).then(
       (nextProfile) => {
         finishNavigation();
-        setRouteStack((stack) => [...stack, { games, page, profile: visibleProfile, section, selectedGame }]);
+        if (navigation !== navigationRef.current) return;
+        setRouteStack((stack) => [...stack, { gameTab, games, page, profile: visibleProfile, section, selectedGame }]);
         setActiveProfile(nextProfile);
         setGames([]);
         setSelectedGame(null);
@@ -529,12 +536,22 @@ function PlayerStatsPage({
       },
       (profileError: unknown) => {
         finishNavigation();
+        if (navigation !== navigationRef.current) return;
         setMessage(reportErrorMessage(profileError, 'Unable to load player stats.'));
       },
     );
   }
 
+  // Back from a profile opened off this game returns to the game.
+  function openOwnProfileFromGame() {
+    setRouteStack((stack) => [...stack, { gameTab, games, page, profile: visibleProfile, section, selectedGame }]);
+    setSelectedGame(null);
+    setPage('stats');
+    setSection('stats');
+  }
+
   const goBack = useCallback(() => {
+    navigationRef.current += 1;
     if (page === 'detail') {
       setSelectedGame(null);
       setPage('games');
@@ -552,6 +569,7 @@ function PlayerStatsPage({
       setPage(previousRoute.page);
       setSection(previousRoute.section);
       setSelectedGame(previousRoute.selectedGame);
+      setGameTab(previousRoute.gameTab);
       return;
     }
     onClose();
@@ -578,7 +596,7 @@ function PlayerStatsPage({
     );
   }
 
-  const title = page === 'detail' ? 'Game Card' : 'Player Profile';
+  const title = page === 'detail' ? 'Game Recap' : 'Player Profile';
   const isCurrentUser = visibleProfile.id === currentUserProfileId;
   const communityForProfile = community?.profileId === visibleProfile.id ? community : null;
   // Both profile pages share this header, so switching between them never shifts it.
@@ -655,12 +673,38 @@ function PlayerStatsPage({
           message={message}
           onOpenGame={(game) => {
             setSelectedGame(game);
+            setGameTab('scorecard');
             setPage('detail');
           }}
         />
       )}
       {page === 'detail' && selectedGame && (
-        <PlayerGameCard game={selectedGame} isLoading={isLoading} onOpenPlayer={(player) => void openPlayer(player)} />
+        <ScrollView
+          contentContainerStyle={styles.statsScrollContent}
+          showsVerticalScrollIndicator={false}
+          style={styles.statsScroll}
+        >
+          <PastGameView
+            gameId={selectedGame.gameId}
+            key={selectedGame.gameId}
+            onOpenPlayer={
+              isLoading
+                ? undefined
+                : (player) =>
+                    // This is already their profile; show it rather than load a copy.
+                    player.id === visibleProfile.id ? openOwnProfileFromGame() : void openPlayer(player)
+            }
+            onTabChange={setGameTab}
+            subjectId={visibleProfile.id}
+            tab={gameTab}
+            viewerId={currentUserProfileId ?? null}
+          />
+          {message ? (
+            <Text maxFontSizeMultiplier={statsMaxFontSizeMultiplier} style={styles.statsEmptyBody}>
+              {message}
+            </Text>
+          ) : null}
+        </ScrollView>
       )}
     </View>
   );
@@ -1229,7 +1273,7 @@ function PlayerGameHistory({
                   numberOfLines={1}
                   style={styles.historyGameDate}
                 >
-                  {formatPlayerGameDate(game.completedAt)}
+                  {formatGameDate(game.completedAt)}
                 </Text>
               </Pressable>
             );
@@ -1237,173 +1281,6 @@ function PlayerGameHistory({
         </View>
       )}
     </ScrollView>
-  );
-}
-
-function PlayerGameCard({
-  game,
-  isLoading,
-  onOpenPlayer,
-}: {
-  game: ProfileRecentGame;
-  isLoading: boolean;
-  onOpenPlayer: (player: ProfileRecentGamePlayer) => void;
-}) {
-  return (
-    <ScrollView
-      contentContainerStyle={styles.statsScrollContent}
-      showsVerticalScrollIndicator={false}
-      style={styles.statsScroll}
-    >
-      <View style={styles.gamePlayersCard}>
-        <GameCardPlayer disabled={isLoading} player={game.player} onPress={() => onOpenPlayer(game.player)} />
-        <View style={styles.gameCardResult}>
-          <Text
-            maxFontSizeMultiplier={statsMaxFontSizeMultiplier}
-            adjustsFontSizeToFit
-            minimumFontScale={0.7}
-            numberOfLines={1}
-            style={styles.gameCardScore}
-          >
-            {game.player.score}–{game.opponent.score}
-          </Text>
-          <Text maxFontSizeMultiplier={statsMaxFontSizeMultiplier} style={styles.gameCardDate}>
-            {formatPlayerGameDate(game.completedAt)}
-          </Text>
-        </View>
-        <GameCardPlayer disabled={isLoading} player={game.opponent} onPress={() => onOpenPlayer(game.opponent)} />
-      </View>
-      <View style={styles.gameScorecard}>
-        <View style={[styles.gameScoreRow, styles.gameScoreHeader]}>
-          <Text maxFontSizeMultiplier={statsMaxFontSizeMultiplier} style={[styles.gameCategory, styles.gameHeaderText]}>
-            Category
-          </Text>
-          <Text
-            maxFontSizeMultiplier={statsMaxFontSizeMultiplier}
-            numberOfLines={1}
-            style={[styles.gameValue, styles.gameHeaderText]}
-          >
-            Player
-          </Text>
-          <Text
-            maxFontSizeMultiplier={statsMaxFontSizeMultiplier}
-            numberOfLines={1}
-            style={[styles.gameValue, styles.gameHeaderText]}
-          >
-            Opponent
-          </Text>
-        </View>
-        {scoreCategories.map((category) => (
-          <GameScoreRow
-            key={category}
-            label={categoryLabels[category]}
-            opponentValue={formatScore(game.opponent.scorecard[category])}
-            playerValue={formatScore(game.player.scorecard[category])}
-          />
-        ))}
-        <GameScoreRow
-          label="Upper bonus"
-          opponentValue={String(upperBonus(game.opponent.scorecard))}
-          playerValue={String(upperBonus(game.player.scorecard))}
-        />
-        <GameScoreRow
-          emphasized
-          label="Total"
-          opponentValue={String(game.opponent.score)}
-          playerValue={String(game.player.score)}
-        />
-      </View>
-      <View style={styles.gameScorecard}>
-        <View style={[styles.gameScoreRow, styles.gameScoreHeader]}>
-          <Text maxFontSizeMultiplier={statsMaxFontSizeMultiplier} style={[styles.gameCategory, styles.gameHeaderText]}>
-            Sucker tokens
-          </Text>
-          <Text maxFontSizeMultiplier={statsMaxFontSizeMultiplier} style={[styles.gameValue, styles.gameHeaderText]}>
-            Used
-          </Text>
-          <Text maxFontSizeMultiplier={statsMaxFontSizeMultiplier} style={[styles.gameValue, styles.gameHeaderText]}>
-            Left
-          </Text>
-        </View>
-        <GameScoreRow
-          label={game.player.name}
-          opponentValue={String(game.player.suckerTokens)}
-          playerValue={String(game.player.suckerTokensSpent)}
-          wrapLabel
-        />
-        <GameScoreRow
-          label={game.opponent.name}
-          opponentValue={String(game.opponent.suckerTokens)}
-          playerValue={String(game.opponent.suckerTokensSpent)}
-          wrapLabel
-        />
-      </View>
-      <Text maxFontSizeMultiplier={statsMaxFontSizeMultiplier} style={styles.gameAvatarHint}>
-        Tap either player’s avatar to view their stats.
-      </Text>
-    </ScrollView>
-  );
-}
-
-function GameCardPlayer({
-  disabled,
-  player,
-  onPress,
-}: {
-  disabled: boolean;
-  player: ProfileRecentGamePlayer;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityLabel={`View ${player.name}'s stats`}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [styles.gameCardPlayer, disabled && styles.disabled, pressed && styles.pressed]}
-    >
-      <PlayerAvatar avatarUrl={player.avatarUrl} name={player.name} size={58} />
-      <Text maxFontSizeMultiplier={statsMaxFontSizeMultiplier} style={styles.gameCardPlayerName}>
-        {player.name}
-      </Text>
-    </Pressable>
-  );
-}
-
-function GameScoreRow({
-  emphasized = false,
-  label,
-  opponentValue,
-  playerValue,
-  wrapLabel = false,
-}: {
-  emphasized?: boolean;
-  label: string;
-  opponentValue: string;
-  playerValue: string;
-  wrapLabel?: boolean;
-}) {
-  return (
-    <View style={[styles.gameScoreRow, emphasized && styles.gameScoreTotal]}>
-      <Text
-        maxFontSizeMultiplier={statsMaxFontSizeMultiplier}
-        numberOfLines={wrapLabel ? undefined : 1}
-        style={[styles.gameCategory, emphasized && styles.gameScoreTotalText]}
-      >
-        {label}
-      </Text>
-      <Text
-        maxFontSizeMultiplier={statsMaxFontSizeMultiplier}
-        style={[styles.gameValue, emphasized && styles.gameScoreTotalText]}
-      >
-        {playerValue}
-      </Text>
-      <Text
-        maxFontSizeMultiplier={statsMaxFontSizeMultiplier}
-        style={[styles.gameValue, emphasized && styles.gameScoreTotalText]}
-      >
-        {opponentValue}
-      </Text>
-    </View>
   );
 }
 
@@ -1421,24 +1298,8 @@ function getPlayerGameResultLabel(result: ReturnType<typeof getPlayerGameResult>
   return isCurrentUser ? `You ${result.toLowerCase()}` : result;
 }
 
-function formatPlayerGameDate(value: string) {
-  return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' }).format(
-    new Date(value),
-  );
-}
-
-function formatScore(value: number | null) {
-  return value === null ? '—' : String(value);
-}
-
 type CategoryRateKey =
-  | 'four_of_a_kind'
-  | 'full_house'
-  | 'large_straight'
-  | 'small_straight'
-  | 'sucker'
-  | 'three_of_a_kind'
-  | 'upper_bonus';
+  'four_of_a_kind' | 'full_house' | 'large_straight' | 'small_straight' | 'sucker' | 'three_of_a_kind' | 'upper_bonus';
 
 type SkillStatKey =
   | 'average_sucker_tokens_leftover'
@@ -1660,99 +1521,6 @@ const styles = StyleSheet.create({
   },
   disabled: {
     opacity: 0.55,
-  },
-  gameAvatarHint: {
-    color: '#FFF3C2',
-    fontSize: 12,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  gameCardDate: {
-    color: '#FFD76B',
-    fontSize: 11,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  gameCardPlayer: {
-    alignItems: 'center',
-    flex: 1,
-    gap: 5,
-  },
-  gameCardPlayerName: {
-    color: '#FFF3C2',
-    fontSize: 12,
-    fontWeight: '900',
-    lineHeight: 14,
-    textAlign: 'center',
-  },
-  gameCardResult: {
-    alignItems: 'center',
-    gap: 3,
-    justifyContent: 'center',
-    width: 112,
-  },
-  gameCardScore: {
-    color: '#FFD329',
-    fontSize: 26,
-    fontWeight: '900',
-  },
-  gameCategory: {
-    color: '#FFF3C2',
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '900',
-  },
-  gameHeaderText: {
-    color: '#FFD329',
-    fontSize: 10,
-    textTransform: 'uppercase',
-  },
-  gamePlayersCard: {
-    alignItems: 'flex-start',
-    backgroundColor: '#210505',
-    borderColor: '#FFB000',
-    borderRadius: 8,
-    borderWidth: 2,
-    flexDirection: 'row',
-    padding: 12,
-    width: '100%',
-  },
-  gameScoreHeader: {
-    backgroundColor: '#8F3B10',
-    borderBottomWidth: 0,
-  },
-  gameScoreRow: {
-    alignItems: 'center',
-    borderBottomColor: '#8F3B10',
-    borderBottomWidth: 1,
-    flexDirection: 'row',
-    gap: 8,
-    minHeight: 30,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-  },
-  gameScoreTotal: {
-    backgroundColor: '#FFF3C2',
-    borderBottomWidth: 0,
-  },
-  gameScoreTotalText: {
-    color: '#210505',
-    fontSize: 13,
-  },
-  gameScorecard: {
-    backgroundColor: '#3A0A05',
-    borderColor: '#FFB000',
-    borderRadius: 8,
-    borderWidth: 2,
-    overflow: 'hidden',
-    width: '100%',
-  },
-  gameValue: {
-    color: '#FFF3C2',
-    fontSize: 13,
-    fontWeight: '900',
-    textAlign: 'center',
-    width: 72,
   },
   historyGameDate: {
     color: '#806B56',
