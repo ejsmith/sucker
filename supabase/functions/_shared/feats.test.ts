@@ -2,6 +2,7 @@ import { createGame, scoreCategories, type Player } from './game.ts';
 import {
   buildCompletedPlayerFeats,
   buildInstantPlayerFeats,
+  buildRageQuitDefeats,
   featCatalog,
   featKeys,
   instantFeatKeys,
@@ -866,6 +867,57 @@ Deno.test('final card feats read the total, the zeros, and the tie', () => {
   assertEquals(featsFor('player', [], { scorecard: full(8), winnerId: 'player' }).includes('double_digits'), false);
 
   assertEquals(featsFor('player', [], { winnerId: null }).includes('dead_heat'), true);
+});
+
+Deno.test('rage-quit defeats read the tokens, the score, and the turn the quitter walked out on', () => {
+  const quit = (
+    actions: SuckerStatAction[],
+    {
+      scorecard = {},
+      opponentScorecard = {},
+      suckerTokens = 0,
+    }: {
+      opponentScorecard?: Partial<Player['scorecard']>;
+      scorecard?: Partial<Player['scorecard']>;
+      suckerTokens?: number;
+    } = {},
+  ) => {
+    const [base, opponentBase] = createGame(['Player', 'Opponent']).players;
+    const player = { ...base, id: 'player', scorecard: { ...base.scorecard, ...scorecard }, suckerTokens };
+    const opponent = {
+      ...opponentBase,
+      id: 'opponent',
+      scorecard: { ...opponentBase.scorecard, ...opponentScorecard },
+    };
+    return buildRageQuitDefeats({ actions, opponent, player });
+  };
+  const played = [scored('player'), scored('opponent')];
+
+  assertEquals(quit(played, { suckerTokens: 10 }).includes('big_bang'), true);
+  assertEquals(quit(played, { suckerTokens: 9 }).includes('big_bang'), false);
+
+  assertEquals(
+    quit(played, { scorecard: { chance: 20 }, opponentScorecard: { chance: 19 } }).includes('flipped_a_winner'),
+    true,
+  );
+  assertEquals(
+    quit(played, { scorecard: { chance: 20 }, opponentScorecard: { chance: 20 } }).includes('flipped_a_winner'),
+    false,
+  );
+
+  // Quitting on the opponent's first turn, or mid-roll on your own, is Cold Feet.
+  assertEquals(quit([]).includes('cold_feet'), true);
+  assertEquals(quit([scored('opponent'), roll('player', [1, 2, 3, 4, 5])]).includes('cold_feet'), true);
+  assertEquals(quit(played).includes('cold_feet'), false);
+  // A Sucker Deal is a scratch, so it finishes the turn.
+  assertEquals(quit([scratched('player', 'sucker')]).includes('cold_feet'), false);
+
+  const hit = punch('opponent', { landed: true });
+  assertEquals(quit([...played, hit]).includes('cant_take_a_punch'), true);
+  assertEquals(quit([...played, hit, roll('player', [1, 2, 3, 4, 5])]).includes('cant_take_a_punch'), true);
+  assertEquals(quit([...played, hit, scored('player')]).includes('cant_take_a_punch'), false);
+  assertEquals(quit([...played, punch('opponent', { landed: false })]).includes('cant_take_a_punch'), false);
+  assertEquals(quit([...played, punch('player', { landed: true })]).includes('cant_take_a_punch'), false);
 });
 
 Deno.test('every feat and defeat has a name, a tone, and a database-safe key', () => {

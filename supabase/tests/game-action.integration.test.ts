@@ -2464,7 +2464,8 @@ Deno.test('rage quit forfeits to the opponent, publicly salts the quitter, and s
   assertEquals(results.find((result) => result.player_id === alice.id)?.won, true);
   assertEquals(results.find((result) => result.player_id === bob.id)?.won, false);
 
-  // A forfeit still moves ratings and streaks, but never awards feats or posts scores.
+  // A forfeit still moves ratings and streaks, but never posts scores. The only
+  // feats are the quitter's rage-quit defeats.
   assertEquals(Number(results.find((result) => result.player_id === alice.id)?.rating_after), 971.24);
   assertEquals(Number(results.find((result) => result.player_id === bob.id)?.rating_after), 869.72);
   const quitStandings = await selectMany<Database['public']['Tables']['player_standings']['Row']>(
@@ -2472,10 +2473,21 @@ Deno.test('rage quit forfeits to the opponent, publicly salts the quitter, and s
   );
   assertEquals(quitStandings.find((row) => row.player_id === alice.id)?.current_win_streak, 1);
   assertEquals(quitStandings.find((row) => row.player_id === bob.id)?.current_win_streak, 0);
-  const quitFeats = await selectMany<{ feat_key: string }>(
-    admin.from('player_feats').select('feat_key').eq('game_id', gameId),
+  const quitFeats = await selectMany<{ feat_key: string; player_id: string }>(
+    admin.from('player_feats').select('feat_key, player_id').eq('game_id', gameId),
   );
-  assertEquals(quitFeats.length, 0);
+  // Bob quit leading, with every token, before finishing a turn: his first quit.
+  assertEquals(
+    quitFeats
+      .filter((feat) => feat.player_id === bob.id)
+      .map((feat) => feat.feat_key)
+      .sort(),
+    ['big_bang', 'cold_feet', 'crybaby', 'flipped_a_winner'],
+  );
+  assertEquals(
+    quitFeats.some((feat) => feat.player_id === alice.id),
+    false,
+  );
   for (const board of ['all_time_high_score', 'weekly_high_score'] as const) {
     const { data: quitBoard, error: quitBoardError } = await bob.client.rpc('get_leaderboard', {
       board,

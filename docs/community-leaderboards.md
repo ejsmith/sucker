@@ -204,7 +204,20 @@ A Sucker chase is an Extra Roll bought with four of a kind showing and the
 Sucker box open (the existing Sucker hunt). The token balance for All In, All
 Gone is replayed from the game's actions. The comeback margin is shared with
 the Comeback wins stat, so both use 100. Rage Quit forfeits award no further
-per-game feats or defeats.
+per-game feats or defeats, except the rage-quit defeats below.
+
+**Rage-quit defeats** go to the quitter only, computed in TypeScript
+(`buildRageQuitDefeats`) from the game as they left it:
+
+| Key                 | Name               | Trigger                                                 |
+| ------------------- | ------------------ | ------------------------------------------------------- |
+| `big_bang`          | Big Bang           | Rage quit with 10+ tokens unspent                       |
+| `flipped_a_winner`  | Flipped a Winner   | Rage quit while ahead on the scorecard                  |
+| `cold_feet`         | Cold Feet          | Rage quit before scoring or scratching your first turn  |
+| `cant_take_a_punch` | Can't Take a Punch | Rage quit after a landed punch, before scoring a replay |
+
+A Sucker Deal is a scratch, so it ends Cold Feet. Can't Take a Punch holds
+from the opponent's landed punch until the quitter scores or scratches again.
 
 A Sucker rolled counts once per run of rolls. A run starts over at each
 submission and Mulligan, so rolling again with all five held, or buying another
@@ -318,10 +331,21 @@ ties are neither:
 | `ice_cold` / `deep_freeze` | Ice Cold / Deep Freeze | Lose 5 / 10 in a row                                           |
 | `pigeon`                   | Pigeon                 | Lose 5 in a row to the same opponent                           |
 | `welcome_mat`              | Welcome Mat            | Lose to someone in their first game, with 5+ games of your own |
+| `crybaby`                  | Crybaby                | Rage quit a game                                               |
 | `table_flipper`            | Table Flipper          | Rage quit 5 games                                              |
+| `serial_quitter`           | Serial Quitter         | Rage quit 10 games                                             |
+| `salt_mine`                | Salt Mine              | Rage quit 25 games                                             |
+| `hothead`                  | Hothead                | Rage quit 2 games in 24 hours                                  |
+| `meltdown`                 | Meltdown               | Rage quit 3 games in 24 hours                                  |
+| `scorched_earth`           | Scorched Earth         | Rage quit 5 games in 24 hours                                  |
 | `glutton_for_punishment`   | Glutton for Punishment | Lose 100 games                                                 |
 
-Win streaks count Rage Quit wins, as the Streak board does.
+Win streaks count Rage Quit wins, as the Streak board does. The 24-hour
+rage-quit tiers count the quitter's `rage_quits` rows in the 24 hours up to and
+including this one, the same rolling window as the salt shakers. Inactivity
+forfeits never count toward any rage-quit defeat. Migration
+`20261203120000_add_rage_quit_shame_defeats.sql` backfills both ladders on the
+game that earned each tier.
 `player_standings.sucker_faces` keeps the Sucker faces each player has rolled
 in finished games as bits 1 to 6, so Sucker Collector never rescans history.
 Migration `20261029120000_add_streak_rating_and_pace_feats.sql` backfills those

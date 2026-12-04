@@ -676,11 +676,12 @@ export async function getRecentRageQuits(profileIds: string[], now = Date.now())
     throw error;
   }
 
-  const latest: Record<string, string> = {};
+  // Every quit still salting each player, newest first.
+  const quitTimes: Record<string, string[]> = {};
   for (const row of data ?? []) {
-    latest[row.player_id] ??= row.created_at;
+    (quitTimes[row.player_id] ??= []).push(row.created_at);
   }
-  return latest;
+  return quitTimes;
 }
 
 export async function getLatestRemoteTaunt(gameId: string, recipientId: string) {

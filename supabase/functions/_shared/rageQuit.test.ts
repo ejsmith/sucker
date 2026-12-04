@@ -1,5 +1,12 @@
 import { createGame, getWinnerId, rageQuitGame, toGameState, type GameState } from './game.ts';
-import { getRageQuitReplyText, isRageQuitReplyId, isSaltyAt, rageQuitReplies, rageQuitSaltDurationMs } from './rageQuit.ts';
+import {
+  getRageQuitReplyText,
+  getSaltLevel,
+  isRageQuitReplyId,
+  isSaltyAt,
+  rageQuitReplies,
+  rageQuitSaltDurationMs,
+} from './rageQuit.ts';
 
 function leadingGame(): GameState {
   const game = createGame(['Quitter', 'Stayer']);
@@ -82,6 +89,18 @@ Deno.test('The salt badge lasts 24 hours', () => {
   assertEquals(isSaltyAt(iso, quitAt + rageQuitSaltDurationMs), false);
   assertEquals(isSaltyAt(null, quitAt), false);
   assertEquals(isSaltyAt('not a date', quitAt), false);
+});
+
+Deno.test('Each rage quit in the last 24 hours adds a shaker, up to three', () => {
+  const now = Date.parse('2026-10-16T12:00:00Z');
+  const hoursAgo = (hours: number) => new Date(now - hours * 60 * 60 * 1_000).toISOString();
+
+  assertEquals(getSaltLevel([], now), 0);
+  assertEquals(getSaltLevel([hoursAgo(1)], now), 1);
+  assertEquals(getSaltLevel([hoursAgo(1), hoursAgo(23)], now), 2);
+  // Each shaker wears off a day after its own quit.
+  assertEquals(getSaltLevel([hoursAgo(1), hoursAgo(24)], now), 1);
+  assertEquals(getSaltLevel([hoursAgo(1), hoursAgo(2), hoursAgo(3), hoursAgo(4)], now), 3);
 });
 
 function assertEquals<T>(actual: T, expected: T) {

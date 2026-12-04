@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
-import { isSaltyAt } from '../../shared/rageQuit';
+import { getSaltLevel } from '../../shared/rageQuit';
 import { reportError } from '../monitoring/exceptionless';
 import { useAppActivity } from '../ui/useAppActivity';
 import { getRecentRageQuits } from './games';
 
 const recheckMs = 5 * 60_000;
 
-// Players who rage quit in the last 24 hours. Shame is public, so this reads
-// the same server-written records for every profile shown on screen.
-export function useSaltyProfileIds(profileIds: string[], enabled = true, refreshKey?: unknown) {
-  const [rageQuitTimes, setRageQuitTimes] = useState<Record<string, string>>({});
+// How many shakers each salty player wears: one per rage quit in the last 24
+// hours. Shame is public, so this reads the same server-written records for
+// every profile shown on screen. Players with no salt are left out.
+export function useSaltLevels(profileIds: string[], enabled = true, refreshKey?: unknown) {
+  const [rageQuitTimes, setRageQuitTimes] = useState<Record<string, string[]>>({});
   const [now, setNow] = useState(() => Date.now());
   const isAppActive = useAppActivity();
   const idsKey = [...new Set(profileIds)].filter(Boolean).sort().join(',');
@@ -38,5 +39,10 @@ export function useSaltyProfileIds(profileIds: string[], enabled = true, refresh
     };
   }, [enabled, idsKey, isAppActive, refreshKey]);
 
-  return new Set(Object.keys(rageQuitTimes).filter((id) => isSaltyAt(rageQuitTimes[id], now)));
+  const levels = new Map<string, number>();
+  for (const [id, times] of Object.entries(rageQuitTimes)) {
+    const level = getSaltLevel(times, now);
+    if (level > 0) levels.set(id, level);
+  }
+  return levels;
 }

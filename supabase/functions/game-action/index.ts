@@ -54,6 +54,7 @@ import {
 } from '../_shared/stats.ts';
 import {
   buildCompletedPlayerFeats,
+  buildRageQuitDefeats,
   buildInstantPlayerFeats,
   mayEarnInstantFeat,
   rolledSuckerThisTurn,
@@ -2724,17 +2725,20 @@ async function planCompletedGameStats(
           rage_quits: forfeit.reason === 'rage_quit' && player.id === forfeit.playerId ? 1 : 0,
         },
       });
+      // The quitter's only per-game feats are the rage-quit defeats.
+      if (forfeit.reason === 'rage_quit' && player.id === forfeit.playerId) {
+        planGameFeats(plan, gameId, player.id, buildRageQuitDefeats({ actions, opponent, player }), awardedFeats);
+      }
       continue;
     }
     plan.writes.push({ table: 'game_player_results', operation: 'upsert', data: result });
-    for (const featKey of buildCompletedPlayerFeats({ actions, opponent, player, result, turns, winnerId })) {
-      if (awardedFeats.has(awardedFeatId(player.id, featKey))) continue;
-      plan.writes.push({
-        table: 'player_feats',
-        operation: 'insert',
-        data: { feat_key: featKey, game_id: gameId, player_id: player.id },
-      });
-    }
+    planGameFeats(
+      plan,
+      gameId,
+      player.id,
+      buildCompletedPlayerFeats({ actions, opponent, player, result, turns, winnerId }),
+      awardedFeats,
+    );
     const statsDelta = {
       player_id: player.id,
       opponent_id: opponent.id,
@@ -2770,6 +2774,23 @@ async function planCompletedGameStats(
       average_sucker_tokens_leftover: result.sucker_tokens_leftover,
     };
     plan.writes.push({ table: 'head_to_head_stats', operation: 'increment', data: statsDelta });
+  }
+}
+
+function planGameFeats(
+  plan: GameMovePlan,
+  gameId: string,
+  playerId: string,
+  featKeys: string[],
+  awardedFeats: Set<string>,
+) {
+  for (const featKey of featKeys) {
+    if (awardedFeats.has(awardedFeatId(playerId, featKey))) continue;
+    plan.writes.push({
+      table: 'player_feats',
+      operation: 'insert',
+      data: { feat_key: featKey, game_id: gameId, player_id: playerId },
+    });
   }
 }
 
@@ -2809,7 +2830,7 @@ function plannedStatActions(plan: GameMovePlan) {
 
 // Feats that cannot depend on the result are awarded on the move that earns
 // them. A completing move leaves every feat to planCompletedGameStats, and a
-// Rage Quit awards nothing more, but feats earned before it stand.
+// Rage Quit awards only the rage-quit defeats, but feats earned before it stand.
 async function planInstantFeats(
   admin: DbClient,
   game: GameRow,
