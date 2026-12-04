@@ -379,9 +379,9 @@ Game Events
 Games List
 
 - A finished game stays in your games list, sorted with the games waiting on your turn, until you open it and see the final result. Then it moves to Completed Games.
-- This lasts up to 7 days after the game ends. Older unseen results go straight to Completed Games.
+- This lasts up to 7 days after the game last changed: it ended, or a last word or Rage Quit reply arrived. Older unseen results go straight to Completed Games.
 - Seeing a result on one device clears it on your other devices the next time they refresh.
-- A last word from the opponent puts the game back in your list until you open it, within the same 7 days.
+- A last word from the opponent puts the game back in your list until you open it, however long ago the game ended.
 
 ⸻
 

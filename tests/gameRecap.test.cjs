@@ -56,11 +56,10 @@ test('the recap tallies punches, moments, and the token ledger for each player',
   });
   assert.deepEqual(bob.punches, { biggestHit: null, counterpunchesLanded: 0, landed: 0, thrown: 1 });
   // A punched turn never counts as anyone's best turn.
-  assert.deepEqual(bob.moments, { bestTurn: null, suckerDeals: 1, suckersRolled: 1, suckersScored: 0 });
+  assert.deepEqual(bob.moments, { bestTurn: null, suckerDeals: 1, suckersScored: 0 });
   assert.deepEqual(alice.moments, {
     bestTurn: { category: 'sucker', score: 50 },
     suckerDeals: 0,
-    suckersRolled: 1,
     suckersScored: 0,
   });
   // These turns predate per-turn spend, so there is no splurge to tell.
@@ -150,26 +149,6 @@ test('a splurge tie goes to the turn whose score stood', () => {
 
   assert.equal(alice.tokens.biggestSplurge.category, 'chance');
   assert.equal(alice.tokens.biggestSplurge.punched, false);
-});
-
-test('a Sucker rolled again with every die held counts once', () => {
-  const roll = (actor, dice) => ({ action_type: 'roll', actor_id: actor, payload: { dice } });
-  const [alice] = buildGameRecap({
-    actions: [
-      roll('alice', [3, 3, 3, 3, 3]),
-      roll('alice', [3, 3, 3, 3, 3]),
-      { action_type: 'extra_roll', actor_id: 'alice', payload: {} },
-      roll('alice', [3, 3, 3, 3, 3]),
-      { action_type: 'score_category', actor_id: 'alice', payload: { category: 'sucker' } },
-      roll('alice', [3, 3, 3, 3, 3]),
-      roll('alice', [3, 3, 3, 3, 2]),
-      roll('alice', [3, 3, 3, 3, 3]),
-    ],
-    players,
-    turns: [],
-  }).players;
-
-  assert.equal(alice.moments.suckersRolled, 3);
 });
 
 test('Suckers scored counts a 50 in the Sucker box and each extra bonus, not Suckers played elsewhere', () => {

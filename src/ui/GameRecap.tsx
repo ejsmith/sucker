@@ -2,7 +2,12 @@ import { useEffect, useRef, useState, type Ref, type RefObject } from 'react';
 import { BackHandler, Image, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { categoryLabels, suckerTokenCosts, type PartingShot, type Player } from '../game';
 import type { PlayerGameRecap, ScoredBox } from '../../shared/gameRecap';
-import { getPartingShotText, type PartingShotLine, type PartingShotLineId } from '../../shared/partingShots';
+import {
+  getPartingShotText,
+  hasOpponentSpoken,
+  type PartingShotLine,
+  type PartingShotLineId,
+} from '../../shared/partingShots';
 import type { TrashTalkEntry } from '../game/trashTalk';
 import { getRecapHighlights } from '../game/recapHighlights';
 import { describeTurnSpend } from '../game/turnSpend';
@@ -69,7 +74,37 @@ function useWebFocusTrap(ref: RefObject<View | null>, enabled = true) {
 }
 
 // "▲ 20 · 1220" under a Game Over score.
-export function RatingChange({ result, unit }: { result: PlayerRecapResult | undefined; unit: Unit }) {
+// How a player's rating moved, read aloud, or null without a rating change.
+export function describeRatingChange(result: PlayerRecapResult | null | undefined) {
+  if (result?.ratingBefore == null || result.ratingAfter == null) return null;
+  const after = Math.round(result.ratingAfter);
+  const change = after - Math.round(result.ratingBefore);
+  return change === 0
+    ? `Rating unchanged at ${after}`
+    : `Rating ${change > 0 ? 'up' : 'down'} ${Math.abs(change)} to ${after}`;
+}
+
+// Until the recap loads (result undefined), an empty badge holds the line so
+// the Game Over buttons don't move when it arrives. Null means it loaded with
+// no rating change to show.
+export function RatingChange({ result, unit }: { result: PlayerRecapResult | null | undefined; unit: Unit }) {
+  if (result === undefined) {
+    return (
+      <Text
+        accessibilityElementsHidden
+        aria-hidden
+        importantForAccessibility="no-hide-descendants"
+        maxFontSizeMultiplier={maxFontSizeMultiplier}
+        style={[
+          styles.rating,
+          styles.placeholder,
+          { borderRadius: unit(8), fontSize: small(unit, 11), paddingHorizontal: unit(6), paddingVertical: unit(1) },
+        ]}
+      >
+        ▲ 0 · 0
+      </Text>
+    );
+  }
   if (result?.ratingBefore == null || result.ratingAfter == null) return null;
   const after = Math.round(result.ratingAfter);
   const change = after - Math.round(result.ratingBefore);
@@ -78,9 +113,7 @@ export function RatingChange({ result, unit }: { result: PlayerRecapResult | und
 
   return (
     <Text
-      accessibilityLabel={
-        change === 0 ? `Rating unchanged at ${after}` : `Rating ${up ? 'up' : 'down'} ${Math.abs(change)} to ${after}`
-      }
+      accessibilityLabel={describeRatingChange(result) ?? undefined}
       maxFontSizeMultiplier={maxFontSizeMultiplier}
       numberOfLines={1}
       style={[
@@ -138,6 +171,9 @@ export function GameOverHighlights({
   const highlights = recap ? getRecapHighlights(recap, home, opponent, maxShown) : [];
   const shown = highlights.slice(0, maxShown);
   const hidden = highlights.length - shown.length;
+  // Room for a full list (each row a name and two lines) and the "more" link,
+  // kept from the start so the Game Over buttons never move under a finger.
+  const reservedHeight = maxShown * (small(unit, 16) + 2 * small(unit, 14) + unit(6)) + small(unit, 16);
 
   return (
     <View style={[styles.highlights, { gap: unit(6) }]} testID="game-recap-highlights">
@@ -148,78 +184,83 @@ export function GameOverHighlights({
       >
         HIGHLIGHTS
       </Text>
-      {recapFailed ? (
-        <Pressable
-          accessibilityLabel="The recap got lost in the mail. Try again."
-          accessibilityRole="button"
-          hitSlop={unit(10)}
-          onPress={onRetry}
-          style={({ pressed }) => [styles.webHitArea, pressed && styles.pressed]}
-          testID="game-recap-loading"
-        >
-          <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.quiet, { fontSize: small(unit, 12) }]}>
-            The recap got lost in the mail. <Text style={styles.retryText}>Try again</Text>
-          </Text>
-        </Pressable>
-      ) : !recap ? (
-        <Text
-          maxFontSizeMultiplier={maxFontSizeMultiplier}
-          style={[styles.quiet, { fontSize: small(unit, 12) }]}
-          testID="game-recap-loading"
-        >
-          Tallying the damage…
-        </Text>
-      ) : shown.length === 0 ? (
-        <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.quiet, { fontSize: small(unit, 12) }]}>
-          Nothing to brag about. Nothing to hide.
-        </Text>
-      ) : (
-        shown.map((highlight) => (
-          <View
-            accessibilityLabel={`${highlight.owner}, ${highlight.tone === 'feat' ? 'feat' : 'defeat'}: ${highlight.name}. ${highlight.description}`}
-            accessible
-            key={`${highlight.ownerId}-${highlight.key}`}
-            style={[styles.highlightRow, { gap: unit(8) }]}
-            testID={`game-recap-highlight-${highlight.key}`}
+      <View style={{ gap: unit(6), minHeight: reservedHeight }}>
+        {recapFailed ? (
+          <Pressable
+            accessibilityLabel="The recap got lost in the mail. Try again."
+            accessibilityRole="button"
+            hitSlop={unit(10)}
+            onPress={onRetry}
+            style={({ pressed }) => [styles.webHitArea, pressed && styles.pressed]}
+            testID="game-recap-failed"
           >
-            <FeatBadge size={unit(24)} tone={highlight.tone} />
-            <View style={styles.highlightText}>
-              <Text
-                maxFontSizeMultiplier={maxFontSizeMultiplier}
-                numberOfLines={1}
-                style={[
-                  styles.highlightName,
-                  highlight.tone === 'defeat' && styles.defeatText,
-                  { fontSize: small(unit, 13), lineHeight: small(unit, 16) },
-                ]}
-              >
-                {highlight.name}
-              </Text>
-              <Text
-                maxFontSizeMultiplier={maxFontSizeMultiplier}
-                numberOfLines={2}
-                style={[styles.highlightDescription, { fontSize: small(unit, 11), lineHeight: small(unit, 14) }]}
-              >
-                <Text style={styles.highlightOwner}>{highlight.owner}</Text> · {highlight.description}
-              </Text>
-            </View>
-          </View>
-        ))
-      )}
-      {hidden > 0 && (
-        <Pressable
-          accessibilityLabel={`${hidden} more in the recap`}
-          accessibilityRole="button"
-          hitSlop={{ bottom: 14, left: 14, right: 14, top: 14 }}
-          onPress={onOpenRecap}
-          style={({ pressed }) => [styles.moreLink, styles.webHitArea, pressed && styles.pressed]}
-          testID="game-recap-more"
-        >
-          <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.moreText, { fontSize: small(unit, 12) }]}>
-            +{hidden} more in the recap ›
+            <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.quiet, { fontSize: small(unit, 12) }]}>
+              The recap got lost in the mail. <Text style={styles.retryText}>Try again</Text>
+            </Text>
+          </Pressable>
+        ) : !recap ? (
+          <Text
+            maxFontSizeMultiplier={maxFontSizeMultiplier}
+            style={[styles.quiet, { fontSize: small(unit, 12) }]}
+            testID="game-recap-loading"
+          >
+            Tallying the damage…
           </Text>
-        </Pressable>
-      )}
+        ) : shown.length === 0 ? (
+          <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.quiet, { fontSize: small(unit, 12) }]}>
+            Nothing to brag about. Nothing to hide.
+          </Text>
+        ) : (
+          shown.map((highlight) => (
+            <View
+              accessibilityLabel={`${highlight.owner}, ${highlight.tone === 'feat' ? 'feat' : 'defeat'}: ${highlight.name}. ${highlight.description}`}
+              accessible
+              key={`${highlight.ownerId}-${highlight.key}`}
+              style={[styles.highlightRow, { gap: unit(8) }]}
+              testID={`game-recap-highlight-${highlight.key}`}
+            >
+              <FeatBadge size={unit(24)} tone={highlight.tone} />
+              <View style={styles.highlightText}>
+                <Text
+                  maxFontSizeMultiplier={maxFontSizeMultiplier}
+                  numberOfLines={1}
+                  style={[
+                    styles.highlightName,
+                    highlight.tone === 'defeat' && styles.defeatText,
+                    { fontSize: small(unit, 13), lineHeight: small(unit, 16) },
+                  ]}
+                >
+                  {highlight.name}
+                </Text>
+                <Text
+                  maxFontSizeMultiplier={maxFontSizeMultiplier}
+                  numberOfLines={2}
+                  style={[styles.highlightDescription, { fontSize: small(unit, 11), lineHeight: small(unit, 14) }]}
+                >
+                  <Text style={styles.highlightOwner}>{highlight.owner}</Text> · {highlight.description}
+                </Text>
+              </View>
+            </View>
+          ))
+        )}
+        {hidden > 0 && (
+          <Pressable
+            accessibilityLabel={`${hidden} more in the recap`}
+            accessibilityRole="button"
+            hitSlop={{ bottom: 14, left: 14, right: 14, top: 14 }}
+            onPress={onOpenRecap}
+            style={({ pressed }) => [styles.moreLink, styles.webHitArea, pressed && styles.pressed]}
+            testID="game-recap-more"
+          >
+            <Text
+              maxFontSizeMultiplier={maxFontSizeMultiplier}
+              style={[styles.moreText, { fontSize: small(unit, 12) }]}
+            >
+              +{hidden} more in the recap ›
+            </Text>
+          </Pressable>
+        )}
+      </View>
     </View>
   );
 }
@@ -338,6 +379,7 @@ export function LastWord({
   home,
   onOpenSheet,
   opponentName,
+  pending,
   sectionRef,
   shots,
   unit,
@@ -347,12 +389,32 @@ export function LastWord({
   home: Player;
   onOpenSheet: () => void;
   opponentName: string;
+  // The server hasn't confirmed the game is over yet, so the button can't
+  // show; its space is held so nothing moves when it does.
+  pending: boolean;
   sectionRef: Ref<AccessibilityTargetRef>;
   shots: PartingShot[];
   unit: Unit;
 }) {
-  if (shots.length === 0 && !canSend) return null;
-  const opponentSpoke = shots.some((shot) => shot.playerId !== home.id);
+  if (shots.length === 0 && !canSend) {
+    return pending ? (
+      <View
+        accessibilityElementsHidden
+        aria-hidden
+        importantForAccessibility="no-hide-descendants"
+        style={[styles.lastWord, { gap: unit(6) }]}
+      >
+        <Text
+          maxFontSizeMultiplier={maxFontSizeMultiplier}
+          style={[styles.label, styles.placeholder, { fontSize: small(unit, 11) }]}
+        >
+          LAST WORDS
+        </Text>
+        <View style={{ minHeight: Math.max(44, unit(40)) }} />
+      </View>
+    ) : null;
+  }
+  const opponentSpoke = hasOpponentSpoken(shots, home.id);
   const action = opponentSpoke ? 'Fire back' : 'Say your last word';
 
   return (
@@ -690,11 +752,7 @@ function getTapeSections(home: PlayerGameRecap, opponent: PlayerGameRecap) {
     {
       rows: [
         { label: 'Best turn', ...box((entry) => entry.moments.bestTurn) },
-        {
-          detail: [formatRolled(home), formatRolled(opponent)],
-          label: 'Suckers scored',
-          values: pair((entry) => entry.moments.suckersScored),
-        },
+        { label: 'Suckers scored', values: pair((entry) => entry.moments.suckersScored) },
         { label: 'Sucker Deals', values: pair((entry) => entry.moments.suckerDeals) },
       ] satisfies TapeRow[],
       title: 'MOMENTS',
@@ -746,13 +804,6 @@ function formatBoughtWith(entry: PlayerGameRecap) {
 // Token rows count tokens; these say what they paid for.
 function formatUsed(count: number) {
   return count > 0 ? `${count} used` : '';
-}
-
-// Suckers that scored nothing, like one played in another box before the
-// Sucker box was filled, still show as rolled.
-function formatRolled(entry: PlayerGameRecap) {
-  const { suckersRolled, suckersScored } = entry.moments;
-  return suckersRolled > suckersScored ? `${suckersRolled} rolled` : '';
 }
 
 function formatThrown(count: number) {
@@ -1126,6 +1177,8 @@ export function RecapPage({
                   y: scrollExtent.offset + scrollExtent.viewport * 0.8,
                 })
               }
+              // 32 tall plus 6 each way makes a 44 point target.
+              hitSlop={6}
               style={({ pressed }) => [
                 styles.moreBelowButton,
                 { borderRadius: unit(16), bottom: unit(8), minHeight: 32, paddingHorizontal: unit(14) },
@@ -1384,6 +1437,10 @@ const styles = StyleSheet.create({
     // At least 3:1 against the option, so an empty choice still reads.
     borderColor: '#C8753A',
     borderWidth: 2,
+  },
+  // Holds a place for something still loading without showing it.
+  placeholder: {
+    opacity: 0,
   },
   radioSelected: {
     backgroundColor: '#F12D22',

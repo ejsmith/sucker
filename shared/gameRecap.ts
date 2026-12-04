@@ -10,7 +10,13 @@ import {
   type ScoreCategory,
   type TurnSpend,
 } from './game';
-import { calculateSuckerActionStats, getEffectiveStatTurns, type SuckerStatAction, type SuckerStatTurn } from './stats';
+import {
+  calculateSuckerActionStats,
+  getEffectiveStatTurns,
+  punchTokenCost,
+  type SuckerStatAction,
+  type SuckerStatTurn,
+} from './stats';
 
 export type GameRecapTurn = SuckerStatTurn & {
   dice?: number[];
@@ -40,7 +46,6 @@ export type PlayerGameRecap = {
   moments: {
     bestTurn: ScoredBox | null;
     suckerDeals: number;
-    suckersRolled: number;
     // Suckers that scored: a 50 in the Sucker box and each extra +50 bonus.
     suckersScored: number;
   };
@@ -109,7 +114,6 @@ export function buildGameRecap({
         moments: {
           bestTurn: highestBox(effectiveTurns.filter((turn) => turn.player_id === player.id)),
           suckerDeals,
-          suckersRolled: countSuckerRolls(own),
           suckersScored: (player.scorecard.sucker === 50 ? 1 : 0) + (player.suckerBonusCategories ?? []).length,
         },
         tokens: {
@@ -219,17 +223,7 @@ export function isSuckerDeal(turn: Pick<GameRecapTurn, 'roll_count' | 'scratched
 }
 
 function sumPunchTokens(punches: SuckerStatAction[]) {
-  return punches.reduce((total, action) => {
-    const tokenCost = payloadValue(action.payload, 'tokenCost');
-    return (
-      total +
-      (tokenCost === 1 || tokenCost === 2 || tokenCost === 3
-        ? tokenCost
-        : payloadValue(action.payload, 'isCounterPunch') === true
-          ? suckerTokenCosts.counterPunch
-          : suckerTokenCosts.suckerPunch)
-    );
-  }, 0);
+  return punches.reduce((total, action) => total + punchTokenCost(action.payload), 0);
 }
 
 function highestBox(turns: SuckerStatTurn[]): ScoredBox | null {
@@ -238,24 +232,6 @@ function highestBox(turns: SuckerStatTurn[]): ScoredBox | null {
     null,
   );
   return best ? { category: toScoreCategory(best.category), score: best.score } : null;
-}
-
-// Rolling again with all five dice held repeats the same Sucker; it counts once.
-function countSuckerRolls(actions: SuckerStatAction[]) {
-  let count = 0;
-  let previous: string | null = null;
-  for (const action of actions) {
-    if (action.action_type !== 'roll') {
-      if (action.action_type !== 'extra_roll') previous = null;
-      continue;
-    }
-    const dice = payloadValue(action.payload, 'dice');
-    const sucker =
-      Array.isArray(dice) && dice.length === 5 && dice.every((die) => die === dice[0]) ? dice.join() : null;
-    if (sucker && sucker !== previous) count += 1;
-    previous = sucker;
-  }
-  return count;
 }
 
 function payloadValue(payload: unknown, key: string) {

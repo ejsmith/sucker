@@ -1748,6 +1748,16 @@ export function LocalGameScreen({
   const partingShotHand = isRemoteGameFinished && myProfileId ? getPartingShotHand(game, myProfileId) : null;
   const isRecapOverlayOpen =
     showRecap && (recapPageGameId === game.id || (Boolean(partingShotHand) && partingShotSheetGameId === game.id));
+  // The recap page and the last-word sheet sit inside the game screen, so the
+  // Game Over panel and the board behind them are hidden from screen readers
+  // one by one while either is open.
+  const hiddenBehindRecap = isRecapOverlayOpen
+    ? ({
+        accessibilityElementsHidden: true,
+        'aria-hidden': true,
+        importantForAccessibility: 'no-hide-descendants',
+      } as const)
+    : {};
   // Feats and results are written with the game-ending move, so one read each
   // time Game Over opens is enough. Parting shots arrive with the game itself.
   const {
@@ -3663,7 +3673,7 @@ export function LocalGameScreen({
           {...(showStatsPage || isRecapOverlayOpen ? {} : backSwipeResponder.panHandlers)}
         >
           <BackgroundDicePattern floatValue={bgFloat} />
-          <View style={[styles.topBar, gameLayout.styles.topBar]} testID="game-top-bar">
+          <View style={[styles.topBar, gameLayout.styles.topBar]} testID="game-top-bar" {...hiddenBehindRecap}>
             <View pointerEvents="none" style={styles.topBarBannerClip}>
               <Image resizeMode="cover" source={suckerGameBannerImage} style={styles.topBarBannerImage} />
             </View>
@@ -3786,7 +3796,7 @@ export function LocalGameScreen({
             </View>
           )}
 
-          <View style={styles.playerStrip} testID="player-strip">
+          <View style={styles.playerStrip} testID="player-strip" {...hiddenBehindRecap}>
             {displayPlayers.map((player, index) => {
               const isHomePlayer = index === 0;
               const avatar = (
@@ -3860,6 +3870,7 @@ export function LocalGameScreen({
             })}
           </View>
           <Animated.View
+            {...hiddenBehindRecap}
             ref={boardRef}
             style={[styles.board, gameLayout.styles.board, isTableFlipped && getTableFlipBoardStyle(tableFlipProgress)]}
             testID="scorecard-board"
@@ -4194,6 +4205,7 @@ export function LocalGameScreen({
           )}
 
           <Animated.View
+            {...hiddenBehindRecap}
             ref={rollZoneRef}
             style={[
               styles.rollZone,
@@ -4873,7 +4885,11 @@ export function LocalGameScreen({
           )}
           {gameOverVisible && (
             <View style={[styles.gameOverOverlay, gameLayout.styles.gameOverOverlay]} testID="game-over-overlay">
-              <View style={[styles.gameOverPanel, gameLayout.styles.gameOverPanel]} testID="game-over-panel">
+              <View
+                style={[styles.gameOverPanel, gameLayout.styles.gameOverPanel]}
+                testID="game-over-panel"
+                {...hiddenBehindRecap}
+              >
                 <Pressable
                   accessibilityLabel="Close game and return to games list"
                   accessibilityRole="button"
@@ -5025,7 +5041,12 @@ export function LocalGameScreen({
                     >
                       {homeScore}
                     </Text>
-                    {showRecap && <RatingChange result={currentRecap?.results[homePlayer.id]} unit={gameLayout.unit} />}
+                    {showRecap && (
+                      <RatingChange
+                        result={currentRecap ? (currentRecap.results[homePlayer.id] ?? null) : undefined}
+                        unit={gameLayout.unit}
+                      />
+                    )}
                   </View>
                   <View
                     style={[
@@ -5053,7 +5074,10 @@ export function LocalGameScreen({
                       {opponentScore}
                     </Text>
                     {showRecap && (
-                      <RatingChange result={currentRecap?.results[opponentPlayer.id]} unit={gameLayout.unit} />
+                      <RatingChange
+                        result={currentRecap ? (currentRecap.results[opponentPlayer.id] ?? null) : undefined}
+                        unit={gameLayout.unit}
+                      />
                     )}
                   </View>
                 </View>
@@ -5075,6 +5099,7 @@ export function LocalGameScreen({
                       home={homePlayer}
                       onOpenSheet={openPartingShotSheet}
                       opponentName={opponentPlayer.name}
+                      pending={!isRemoteGameFinished}
                       sectionRef={lastWordsRef}
                       shots={game.partingShots ?? []}
                       unit={gameLayout.unit}

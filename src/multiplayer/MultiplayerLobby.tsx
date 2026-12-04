@@ -54,7 +54,7 @@ import { runWithCleanup } from '../ui/runWithCleanup';
 import { useKeyboardStableWindowDimensions } from '../ui/useKeyboardStableWindowDimensions';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
 import { SaltBadge } from '../ui/RageQuit';
-import { getPartingShotHand, getPartingShotText } from '../../shared/partingShots';
+import { getPartingShotPool, getPartingShotText, hasOpponentSpoken } from '../../shared/partingShots';
 import { getRageQuitReplyText } from '../../shared/rageQuit';
 import { formatTurnTimeoutCountdown, turnTimeoutDays } from '../../shared/turnTimeout';
 import { Pressable } from '../ui/Pressable';
@@ -528,7 +528,9 @@ export function MultiplayerLobby({
   }, [page, profileId, session]);
 
   useEffect(() => {
-    if (Platform.OS === 'web') return;
+    // A game opened from here sits on top of the lobby, which stays mounted.
+    // Back there belongs to the game, not to the hidden lobby page.
+    if (Platform.OS === 'web' || !isFocused) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (avatarPickerVisible) {
         setAvatarPickerVisible(false);
@@ -566,7 +568,7 @@ export function MultiplayerLobby({
       return false;
     });
     return () => subscription.remove();
-  }, [avatarPickerVisible, page, playerProfileOrigin.returnPage, removeGameToConfirm, setPage]);
+  }, [avatarPickerVisible, isFocused, page, playerProfileOrigin.returnPage, removeGameToConfirm, setPage]);
 
   useEffect(() => {
     if (!isLoading && !isRestoringSession && !isSessionUnavailable && !session) {
@@ -2846,12 +2848,13 @@ function CompletedGameActions({
   onRematchGame: (game: RemoteGameRow) => void;
   profileId: string;
 }) {
-  const canSpeak = Boolean(getPartingShotHand(game.state, profileId));
-  const theySpoke = Boolean(game.state.partingShots?.some((shot) => shot.playerId !== profileId));
+  const canSpeak = Boolean(getPartingShotPool(game.state, profileId));
+  const theySpoke = hasOpponentSpoken(game.state.partingShots, profileId);
   return (
     <View style={lobbyStyles.completedDetailActionsStack}>
       {canSpeak && (
         <Pressable
+          accessibilityLabel={theySpoke ? 'Fire back with your last word' : 'Say your last word'}
           accessibilityRole="button"
           disabled={isBusy}
           onPress={() => onOpenGame(game.id)}

@@ -1,3 +1,4 @@
+import { Client as PostgresClient } from 'jsr:@db/postgres@0.19.5';
 import { createClient, type Session, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import type { Database } from '../functions/_shared/database.types.ts';
 import { deliverActionNotifications } from '../functions/_shared/notificationDelivery.ts';
@@ -1864,6 +1865,61 @@ Deno.test('game-action lets a punched player replay instead of blocking', async 
     turns.map((turn) => turn.status),
     ['punched', 'submitted'],
   );
+});
+
+Deno.test('Wrong Box is awarded on the move, and its backfill migration agrees', async () => {
+  const [alice, bob] = await createUsers('wrong-box', ['Alice', 'Bob']);
+  const gameId = ((await invokeGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game as GameRow)
+    .id;
+  const roll = (user: TestUser) => invokeGameAction(user, { gameId, held: falseHeld, type: 'roll' });
+  const score = (user: TestUser, category: ScoreCategory, type = 'score_category') =>
+    invokeGameAction(user, { category, gameId, held: falseHeld, type });
+  const pass = (user: TestUser) => invokeGameAction(user, { gameId, type: 'pass_response' });
+
+  // The fixed test die rolls five 1s. Alice plays hers in Ones with the Sucker
+  // box empty: Wrong Box.
+  await roll(alice);
+  await score(alice, 'ones');
+  // Bob deals Twos away before rolling. The dice still read five 1s, but he
+  // never rolled them.
+  await pass(bob);
+  await score(bob, 'twos', 'scratch_category');
+  // Both fill the Sucker box, then play the next Sucker elsewhere.
+  await pass(alice);
+  await roll(alice);
+  await score(alice, 'sucker');
+  await pass(bob);
+  await roll(bob);
+  await score(bob, 'sucker');
+  await pass(alice);
+  await roll(alice);
+  await score(alice, 'twos');
+  await pass(bob);
+  await roll(bob);
+  await score(bob, 'ones');
+
+  const wrongBoxPlayers = async () =>
+    (
+      await selectMany<{ player_id: string }>(
+        admin.from('player_feats').select('player_id').eq('game_id', gameId).eq('feat_key', 'wrong_box'),
+      )
+    ).map((feat) => feat.player_id);
+  assertEquals(JSON.stringify(await wrongBoxPlayers()), JSON.stringify([alice.id]));
+
+  // The migration's backfill reads only turn rows; it must reach the same answer.
+  assertNoError((await admin.from('player_feats').delete().eq('game_id', gameId).eq('feat_key', 'wrong_box')).error);
+  const database = new PostgresClient(
+    `postgresql://postgres:postgres@127.0.0.1:${Deno.env.get('SUPABASE_DB_PORT') ?? '54322'}/postgres`,
+  );
+  await database.connect();
+  try {
+    await database.queryArray(
+      await Deno.readTextFile(new URL('../migrations/20261203130000_add_wrong_box_defeat.sql', import.meta.url)),
+    );
+  } finally {
+    await database.end();
+  }
+  assertEquals(JSON.stringify(await wrongBoxPlayers()), JSON.stringify([alice.id]));
 });
 
 Deno.test('game-action scratches, pass responses, game completion, and stats are written end to end', async () => {

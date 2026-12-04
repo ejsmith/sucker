@@ -1,4 +1,4 @@
-import { getForfeiterId, getWinnerId, type GameState } from './game';
+import { getForfeiterId, getWinnerId, type GameState, type PartingShot } from './game';
 
 // The last word after a played-out game. Each player may send one line, picked
 // from a hand dealt out of the lines for their result. Forfeits get none: Rage
@@ -85,6 +85,12 @@ export function getPartingShotPool(game: GameState, playerId: string): readonly 
 
   const winnerId = getWinnerId(game);
   return winnerId === null ? tiePartingShots : winnerId === playerId ? winnerPartingShots : loserPartingShots;
+}
+
+// Whether the other player has already said their last word, which makes this
+// player's line a reply ("Fire back").
+export function hasOpponentSpoken(shots: readonly PartingShot[] | undefined, playerId: string) {
+  return Boolean(shots?.some((shot) => shot.playerId !== playerId));
 }
 
 // The lines this player is offered. The hand is random per game and player but

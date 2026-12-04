@@ -18,7 +18,7 @@ import { buildTrashTalk } from '../game/trashTalk';
 import { type RecapProfile, type RemoteGameRecap } from '../multiplayer/gameRecap';
 import { useGameRecap } from '../multiplayer/useGameRecap';
 import { CategoryTileFace, lowerCategories, upperCategories } from './CategoryTile';
-import { RatingChange, RecapTape, TrashTalkLog } from './GameRecap';
+import { describeRatingChange, RatingChange, RecapTape, TrashTalkLog } from './GameRecap';
 import { createGameLayout, gameDesignWidth, gameMinimumContentHeight } from './gameLayout';
 import { GameLayoutContext } from './gameLayoutContext';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -67,33 +67,38 @@ export function PastGameView({
     onTabChange?.(next);
   };
 
+  // The footer's actions (Rematch, Head-to-head, a last word) don't need the
+  // recap, so they stay while it loads or after it fails.
   if (!recap) {
     return (
-      <View style={[styles.card, styles.loading]} testID="past-game-loading">
-        {failed ? (
-          <>
-            <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={styles.emptyTitle}>
-              This game got lost in the mail.
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={retry}
-              style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
-              testID="past-game-retry"
-            >
-              <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={styles.retryText}>
-                Try again
+      <View style={styles.view}>
+        <View style={[styles.card, styles.loading]} testID="past-game-loading">
+          {failed ? (
+            <>
+              <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={styles.emptyTitle}>
+                This game got lost in the mail.
               </Text>
-            </Pressable>
-          </>
-        ) : (
-          <>
-            <ActivityIndicator color="#FFD329" />
-            <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={styles.quiet}>
-              Pulling the tape…
-            </Text>
-          </>
-        )}
+              <Pressable
+                accessibilityRole="button"
+                onPress={retry}
+                style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+                testID="past-game-retry"
+              >
+                <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={styles.retryText}>
+                  Try again
+                </Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <ActivityIndicator color="#FFD329" />
+              <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={styles.quiet}>
+                Pulling the tape…
+              </Text>
+            </>
+          )}
+        </View>
+        {footer}
       </View>
     );
   }
@@ -161,6 +166,7 @@ export function PastGameView({
           opponent={opponent}
           opponentName={opponentName}
           profiles={recap.profiles}
+          winnerId={getWinnerId(game)}
         />
       )}
       {tab === 'recap' && (
@@ -238,15 +244,22 @@ function Matchup({
               <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.sideScore, won && styles.winnerText]}>
                 {totalScore(player.scorecard)}
               </Text>
-              <RatingChange result={recap.results[player.id]} unit={unit} />
+              <RatingChange result={recap.results[player.id] ?? null} unit={unit} />
             </>
           );
           // Stays a button while it can't open (a profile is loading), so
           // keyboard focus on it isn't lost.
           return (
             <Pressable
-              accessibilityHint={onOpenPlayer ? 'Opens their profile' : undefined}
-              accessibilityLabel={`${name}, ${totalScore(player.scorecard)} points`}
+              accessibilityHint={
+                onOpenPlayer ? (name === 'You' ? 'Opens your profile' : 'Opens their profile') : undefined
+              }
+              accessibilityLabel={[
+                `${name}, ${totalScore(player.scorecard)} points`,
+                describeRatingChange(recap.results[player.id]),
+              ]
+                .filter(Boolean)
+                .join('. ')}
               accessibilityRole="button"
               disabled={!onOpenPlayer || !profile}
               key={player.id}
@@ -282,12 +295,15 @@ function PastScorecard({
   opponent,
   opponentName,
   profiles,
+  winnerId,
 }: {
   home: Player;
   homeName: string;
   opponent: Player;
   opponentName: string;
   profiles: RemoteGameRecap['profiles'];
+  // A forfeit's winner can trail on points, so the total follows the result.
+  winnerId: string | null;
 }) {
   const row = (category: ScoreCategory) => (
     <ScoreRow
@@ -364,15 +380,13 @@ function PastScorecard({
           <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.rowLabelWide, styles.totalLabel]}>
             TOTAL
           </Text>
-          {[homeTotal, opponentTotal].map((total, index) => (
+          {[
+            { player: home, total: homeTotal },
+            { player: opponent, total: opponentTotal },
+          ].map(({ player, total }) => (
             <View
-              key={index}
-              style={[
-                styles.cell,
-                styles.cellWidth,
-                styles.totalCell,
-                total > (index === 0 ? opponentTotal : homeTotal) && styles.cellBest,
-              ]}
+              key={player.id}
+              style={[styles.cell, styles.cellWidth, styles.totalCell, player.id === winnerId && styles.cellBest]}
             >
               <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.cellText, styles.totalText]}>
                 {total}

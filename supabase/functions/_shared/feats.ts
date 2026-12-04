@@ -16,6 +16,7 @@ import {
 import {
   comebackPointMargin,
   getEffectiveStatTurns,
+  punchTokenCost,
   type buildCompletedPlayerStats,
   type SuckerStatAction,
   type SuckerStatTurn,
@@ -873,14 +874,6 @@ function scanPlayerTurns(actions: SuckerStatAction[], playerId: string, pendingF
 function finalTurnScore(turns: SuckerStatTurn[], playerId: string) {
   const finalTurn = getEffectiveStatTurns(turns).at(-1);
   return finalTurn?.player_id === playerId ? finalTurn.score : null;
-}
-
-function punchTokenCost(payload: unknown) {
-  const tokenCost = payloadValue(payload, 'tokenCost');
-  if (tokenCost === 1 || tokenCost === 2 || tokenCost === 3) return tokenCost;
-  return payloadValue(payload, 'isCounterPunch') === true
-    ? suckerTokenCosts.counterPunch
-    : suckerTokenCosts.suckerPunch;
 }
 
 // The player's lead before and after each scored turn, in turn order.

@@ -89,10 +89,12 @@ forfeits keep the plain Game Over panel.
   scores or game feats, so its Game Over panel shows no recap and it takes no
   parting shots. Both kinds of forfeit still open as a Game Recap page later.
 - **No time limit.** A player can speak any time: from the game while it is in
-  their list, or later from Completed Games. A shot puts the game back in the recipient's list only within the 7 days
-  after it ended, like any unseen result; after that it arrives as a push.
+  their list, or later from Completed Games. A shot always puts the game back
+  in the recipient's list, however old the game: unseen results last 7 days
+  from the game's latest change, and the shot is one.
 - Each line clears the recipient's `result_seen_at`, so the game returns to
-  their list, and sends them a push.
+  their list, and sends them a push. A recipient who hid the game still gets
+  the push but can't open the game from it.
 
 ## Recap
 
@@ -108,15 +110,15 @@ forfeits keep the plain Game Over panel.
 final state, both players with profile, rating change, and feats, every turn,
 and the stat and taunt actions. Finished games are open to any signed-in
 player, like the scores on the boards and in profile histories; unfinished
-games are not open to anyone, players included. Tables stay closed to direct
-reads by others. Punches, Moments, and Tokens are built in the app by
+games are not open to anyone, players included. A game one player hid from
+their own lists stays open too, as it already is through the other player's
+profile history. Tables stay closed to direct reads by others. Punches, Moments, and Tokens are built in the app by
 `shared/gameRecap.ts`, and the trash talk by `src/game/trashTalk.ts`. The Game
 Over panel itself never scrolls; the numbers live on the recap page.
 
-Suckers scored counts a 50 in the Sucker box and each extra +50 bonus. When a
-player rolled more Suckers than scored (one played in another box before the
-Sucker box was filled, rerolled, or punched away), the row says how many they
-rolled underneath.
+Suckers scored counts a 50 in the Sucker box and each extra +50 bonus, from the
+final scorecard. A Sucker played in another box before the Sucker box was
+filled, rerolled, or punched away does not count.
 
 `get_leaderboard` returns a `game_id` on the score boards: the first game in
 which the player reached their best score, under the same rules as the board
@@ -151,16 +153,21 @@ the story. The Punches row counts punches only, not the retired Sucker Blocker.
 - **Lead changes and biggest lead** are measured at the end of each round, when
   both players have filled the same number of boxes. They replay the game as it
   happened: a score later punched away or Mulliganed counts until it is erased,
-  so a lead that was punched away is still a lead change.
+  so a lead that was punched away is still a lead change. Comeback Kid and
+  Choke Artist measure differently, after every turn and with only the scores
+  that stood, so the biggest lead shown can differ from the margin they name.
 
 ## Implementation
 
-- Migration `20261124120000_add_end_game_recap.sql`: the `parting_shot` action
+- Migration `20261203121000_add_end_game_recap.sql`: the `parting_shot` action
   type, `get_game_recap`, the turn spend columns, and `get_leaderboard`'s
   `game_id`. **Deploy it before the `game-action` function**: the function
   writes the new turn columns on every scored turn, so the other order stalls
   every multiplayer game. The old function ignores the new columns, so
-  migration-first is safe.
+  migration-first is safe. Turns scored between the two deploys get
+  `scratched = false`, so once the function is out, run the migration's
+  `update public.turns … set scratched = true` statement again; it is safe to
+  repeat.
 - `src/ui/PastGame.tsx` is the Game Recap page; `src/ui/CategoryTile.tsx`
   holds the category tiles it shares with the game screen.
 - `src/game/turnSpend.ts` writes the spend lines for the turn reveal and recap.

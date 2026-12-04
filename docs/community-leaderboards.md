@@ -230,7 +230,9 @@ a "scored Sucker" is a turn scored (not scratched) with five of a kind showing.
 Wrong Box counts a Sucker scored or dealt away in any other box while no kept
 turn holds the Sucker box, so one erased by a punch empties it again.
 Migration `20261028140000_backfill_sucker_count_feats.sql` credited games that
-finished before the count tiers existed.
+finished before the count tiers existed, and
+`20261203130000_add_wrong_box_defeat.sql` credited Wrong Box to games played
+before it, from each turn's final dice.
 
 A replay is judged against the score of the turn it erased, a scratch counting
 as 0. When a landed punch erased the turn, a higher replay score is Backfire
@@ -247,7 +249,7 @@ Do-Over, Should've Kept It, Natural, Bought It, Worth Every Penny, Whiff
 City, Can't Miss Missed, Boomerang, Sucker Punched, the Sucker count tiers,
 Back-to-Back, Anything You Can Do, Lightning Strikes Twice, Straight Out the
 Gate, Four on the Floor, Daylight Robbery, Sucker Born Every Minute, All In All
-Gone, Bought a Goose Egg, Buyer's Remorse, and Scratch Fever. Only a punch, a
+Gone, Bought a Goose Egg, Buyer's Remorse, Scratch Fever, and Wrong Box. Only a punch, a
 submission, a Mulligan, five of a kind, or a large straight or four of a kind
 on a turn's first roll replays the game's actions to check.
 Turn-level feats such as a Sucker chase settle when the turn is submitted or

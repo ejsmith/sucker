@@ -79,6 +79,7 @@ import { getRageQuitReplyText, isRageQuitReplyId, type RageQuitReplyId } from '.
 import {
   getPartingShotPool,
   getPartingShotText,
+  hasOpponentSpoken,
   isPartingShotLineId,
   type PartingShotLineId,
 } from '../_shared/partingShots.ts';
@@ -836,7 +837,7 @@ function buildNotificationContent(
   }
   if (action.type === 'parting_shot') {
     // The second line answers the first.
-    const answered = game.state.partingShots?.some((shot) => shot.playerId !== actorId);
+    const answered = hasOpponentSpoken(game.state.partingShots, actorId);
     return {
       body: getPartingShotText(action.lineId),
       title: answered ? `${actorName} fired back` : `${actorName}'s last word`,
