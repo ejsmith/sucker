@@ -45,6 +45,7 @@ import type { LocalTestPlayer } from './auth';
 import { AppleSignInButton } from './AppleSignInButton';
 import type { ProfileInput, RemoteGameRow } from './types';
 import { canJabGame } from './jab';
+import { getWaitStartedAt, sortActiveGames } from './gameOrder';
 import { getWinnerId, totalScore } from '../game';
 import { getPhoneStageStyle, shouldFillWebViewport } from '../ui/phoneStage';
 import { PlayerProfilePage, StatsPage } from '../ui/StatsPage';
@@ -2592,7 +2593,7 @@ function GameListItem({
     ? getUnseenResultHint(game, profileId, opponentName)
     : game.status === 'inviting'
       ? `Open invite for ${formatElapsed(now, game.updated_at)}`
-      : (forfeitCountdown ?? `${waitPrefix} ${formatElapsed(now, game.updated_at)}`);
+      : (forfeitCountdown ?? `${waitPrefix} ${formatElapsed(now, getWaitStartedAt(game))}`);
   const [translateX] = useState(() => new Animated.Value(0));
   const panResponder = useMemo(
     () =>
@@ -2914,19 +2915,6 @@ function StatTile({ label, value }: { label: string; value: string }) {
       <Text style={lobbyStyles.statLabel}>{label}</Text>
     </View>
   );
-}
-
-// Games waiting on this player, including results they have not seen, come first.
-function sortActiveGames(games: RemoteGameRow[], profileId: string) {
-  return [...games].sort((left, right) => {
-    const leftTurnRank = left.current_player_id === profileId || left.status === 'complete' ? 0 : 1;
-    const rightTurnRank = right.current_player_id === profileId || right.status === 'complete' ? 0 : 1;
-    if (leftTurnRank !== rightTurnRank) {
-      return leftTurnRank - rightTurnRank;
-    }
-
-    return new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime();
-  });
 }
 
 function sortCompletedGames(games: RemoteGameRow[]) {

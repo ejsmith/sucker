@@ -89,7 +89,7 @@ import {
   throwRemoteSuckerPunch,
 } from './src/multiplayer/games';
 import { preserveLocalHeldDice } from './src/multiplayer/heldDice';
-import { getNextTurnGames } from './src/multiplayer/nextTurnGames';
+import { getNextTurnGames } from './src/multiplayer/gameOrder';
 import { countGamesAwaitingTurn, syncAppBadgeCount } from './src/multiplayer/notifications';
 import { useProfileAvatars } from './src/multiplayer/useProfileAvatars';
 import { getCurrentSession } from './src/multiplayer/auth';
@@ -299,8 +299,15 @@ type NextTurnPrompt = {
   gameId: string;
   gameUpdatedAt: string;
   isGameListReady: boolean;
-  // Returning to the app only prompts when another game is waiting on you.
-  isResume?: boolean;
+  // Returning to the app or starting a rematch on their turn only prompts when
+  // another game is waiting on you.
+  reason: NextTurnPromptReason;
+};
+type NextTurnPromptReason = 'turn' | 'resume' | 'rematch';
+const nextTurnsEyebrows: Record<NextTurnPromptReason, string> = {
+  turn: 'Turn Finished',
+  resume: 'Your Move',
+  rematch: 'Rematch Started',
 };
 let remoteGameRequestId = 0;
 const playerNames = ['You', 'Computer'];
@@ -468,15 +475,18 @@ export function RemoteGameScreen({
   onOpenGame,
   onOpenLeaderboard,
   onRefreshGames,
+  openedByRematch = false,
 }: {
   gameId: string;
   games: RemoteGameRow[];
   gamesProfileId: string | null;
   onExit: () => void;
   onGameChange: (profileId: string, game: RemoteGameRow) => void;
-  onOpenGame: (gameId: string) => void;
+  onOpenGame: (gameId: string, options?: { rematch?: boolean }) => void;
   onOpenLeaderboard?: (board: LeaderboardBoard) => void;
   onRefreshGames: (profileId: string) => Promise<RemoteGameRow[]>;
+  // Set when this game was just started from the game-over Rematch button.
+  openedByRematch?: boolean;
 }) {
   const {
     consumeRecoveredActions,
@@ -519,6 +529,7 @@ export function RemoteGameScreen({
   const wasAppActive = useRef(isAppActive);
   const profileIdRef = useRef<string | null>(profileId);
   const activeGameIdRef = useRef(gameId);
+  const isRematchPromptPending = useRef(openedByRematch);
   const nextTurnGames =
     nextTurnPrompt?.isGameListReady && profileId && gamesProfileId === profileId
       ? getNextTurnGames(games, profileId, nextTurnPrompt.gameId)
@@ -943,13 +954,13 @@ export function RemoteGameScreen({
   async function prepareNextTurnPrompt(
     profileId: string,
     completedGame: RemoteGameRow,
-    { isResume = false }: { isResume?: boolean } = {},
+    { reason = 'turn' }: { reason?: NextTurnPromptReason } = {},
   ) {
     const prompt: NextTurnPrompt = {
       gameId: completedGame.id,
       gameUpdatedAt: completedGame.updated_at,
       isGameListReady: false,
-      isResume,
+      reason,
     };
     setNextTurnPrompt(prompt);
     let games: RemoteGameRow[];
@@ -968,7 +979,7 @@ export function RemoteGameScreen({
     if (
       !refreshedGame ||
       shouldDismissNextTurnPrompt(prompt, refreshedGame, profileId) ||
-      (isResume && getNextTurnGames(games, profileId, prompt.gameId).length === 0)
+      (reason !== 'turn' && getNextTurnGames(games, profileId, prompt.gameId).length === 0)
     ) {
       setNextTurnPrompt(null);
       return;
@@ -1104,7 +1115,7 @@ export function RemoteGameScreen({
         if (profileId) {
           onGameChange(profileId, nextGame);
           if (!nextTurnPromptRef.current && shouldShowNextTurnsAfterAction(nextGame, profileId)) {
-            void prepareNextTurnPrompt(profileId, nextGame, { isResume: true });
+            void prepareNextTurnPrompt(profileId, nextGame, { reason: 'resume' });
           } else {
             void syncRemoteBadgeCount(profileId);
           }
@@ -1120,6 +1131,18 @@ export function RemoteGameScreen({
       isCurrent = false;
     };
   }, [gameId, isAppActive, onGameChange, profileId, remoteGame, syncRemoteBadgeCount]);
+
+  // A rematch where the opponent goes first offers your other turns while you wait.
+  useEffect(() => {
+    if (!isRematchPromptPending.current || !remoteGame || !profileId || isShowingCachedGame) {
+      return;
+    }
+
+    isRematchPromptPending.current = false;
+    if (!nextTurnPromptRef.current && shouldShowNextTurnsAfterAction(remoteGame, profileId)) {
+      void prepareNextTurnPrompt(profileId, remoteGame, { reason: 'rematch' });
+    }
+  }, [isShowingCachedGame, profileId, remoteGame]);
 
   function exitToLobby() {
     setNextTurnPrompt(null);
@@ -1201,7 +1224,7 @@ export function RemoteGameScreen({
       return runRemoteAction(
         async () => {
           const result = await createRematch(remoteGame.id);
-          onOpenGame(result.game.id);
+          onOpenGame(result.game.id, { rematch: true });
           return result;
         },
         { showNextTurns: false },
@@ -1240,7 +1263,8 @@ export function RemoteGameScreen({
       isRemoteBusy={isRemoteBusy || isRecovering || isPendingGameAction || isShowingCachedGame}
       myProfileId={profileId}
       nextTurnGames={nextTurnGames}
-      nextTurnsEyebrow={nextTurnPrompt?.isResume ? 'Your Move' : 'Turn Finished'}
+      nextTurnsEyebrow={nextTurnsEyebrows[nextTurnPrompt?.reason ?? 'turn']}
+      nextTurnsTitle={nextTurnPrompt?.reason === 'rematch' ? 'Play while you wait?' : undefined}
       onDismissNextTurns={() => setNextTurnPrompt(null)}
       onExit={exitToLobby}
       onOpenLeaderboard={onOpenLeaderboard}
@@ -1306,6 +1330,7 @@ export function LocalGameScreen({
   myProfileId,
   nextTurnGames,
   nextTurnsEyebrow = 'Turn Finished',
+  nextTurnsTitle = 'Keep playing?',
   onDismissNextTurns,
   onExit,
   onOpenLeaderboard,
@@ -1332,6 +1357,7 @@ export function LocalGameScreen({
   myProfileId?: string;
   nextTurnGames?: RemoteGameRow[] | null;
   nextTurnsEyebrow?: string;
+  nextTurnsTitle?: string;
   onDismissNextTurns?: () => void;
   onExit?: () => void;
   onOpenLeaderboard?: (board: LeaderboardBoard) => void;
@@ -4795,7 +4821,7 @@ export function LocalGameScreen({
                   {nextTurnsEyebrow}
                 </Text>
                 <Text maxFontSizeMultiplier={1.2} style={[styles.nextTurnsTitle, gameLayout.styles.nextTurnsTitle]}>
-                  Keep playing?
+                  {nextTurnsTitle}
                 </Text>
                 {nextTurnGames && nextTurnGames.length > 0 ? (
                   <ScrollView

@@ -1089,6 +1089,46 @@ test('keep playing rows show queued opponent profile avatars', async ({ browser 
   }
 });
 
+test('a rematch that starts on their turn offers other games while you wait', async ({ browser }) => {
+  const runId = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+  const alice = await createUser(`rematch-alice-${runId}`, 'Rematch Alice E2E');
+  const bob = await createUser(`rematch-bob-${runId}`, 'Rematch Bob E2E');
+  const charlie = await createUser(`rematch-charlie-${runId}`, 'Rematch Charlie E2E');
+  const pages: Page[] = [];
+
+  try {
+    const alicePage = await openAuthedPage(browser, alice);
+    pages.push(alicePage);
+    const bobPage = await openAuthedPage(browser, bob);
+    pages.push(bobPage);
+    const charliePage = await openAuthedPage(browser, charlie);
+    pages.push(charliePage);
+    const finishedGameId = await createAcceptedGame(alicePage, bobPage);
+    const waitingGameId = await createAcceptedGame(alicePage, charliePage);
+    expect((await loadGame(waitingGameId)).current_player_id).toBe(alice.id);
+
+    await openGameFromLobby(alicePage, finishedGameId);
+    await completeGameForScreenshot(finishedGameId, bob.id);
+    await expect(alicePage.getByTestId('game-over-overlay')).toBeVisible({ timeout: 15_000 });
+    // Alice went first last game, so Bob opens the rematch.
+    await alicePage.getByTestId('game-over-rematch-button').click();
+
+    const dialog = alicePage.getByTestId('next-turns-dialog');
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    await expect(dialog).toContainText('Rematch Started');
+    await expect(dialog).toContainText('Play while you wait?');
+    await expect(dialog.getByTestId(/^next-turn-game-/)).toHaveCount(1);
+    const rematchGameId = new URL(alicePage.url()).pathname.split('/').pop()!;
+    expect(rematchGameId).not.toBe(finishedGameId);
+    expect((await loadGame(rematchGameId)).current_player_id).toBe(bob.id);
+
+    await dialog.getByTestId(`next-turn-game-${waitingGameId}`).click();
+    await expect(alicePage).toHaveURL(`${e2eBaseUrl}/game/${waitingGameId}`);
+  } finally {
+    await Promise.all(pages.map((page) => page.context().close()));
+  }
+});
+
 test('returning to a game waiting on the opponent offers other games on your turn', async ({ browser }) => {
   const runId = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
   const alice = await createUser(`resume-alice-${runId}`, 'Resume Alice E2E');
