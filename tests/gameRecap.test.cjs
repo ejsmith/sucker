@@ -205,15 +205,43 @@ test('lead changes and the biggest lead are measured at the end of each round', 
       turn('t5', 5, 'alice', 'twos', 4),
       turn('t6', 6, 'bob', 'threes', 9),
       turn('t7', 7, 'alice', 'threes', 3),
-      // A punched turn never counts; its replay does.
+      // A punched turn counts until it is erased, then its replay does.
       turn('t8', 8, 'bob', 'fours', 40, 'punched'),
       turn('t9', 9, 'bob', 'fours', 8),
     ],
   });
 
-  // Alice by 30, a tie at 53, Bob by 5, Bob by 10.
+  // Alice by 30, a tie at 53, Bob by 5, Bob by 42 until the punch, Bob by 10.
   assert.equal(recap.leadChanges, 1);
-  assert.deepEqual(recap.biggestLead, { playerId: 'alice', points: 30 });
+  assert.deepEqual(recap.biggestLead, { playerId: 'bob', points: 42 });
+});
+
+test('a lead that was punched or Mulliganed away still counts as a lead change', () => {
+  const swings = (turns) => {
+    const { biggestLead, leadChanges } = buildGameRecap({ actions: [], players, turns });
+    return { biggestLead, leadChanges };
+  };
+
+  // Bob leads by 30 until Alice punches his 50 away, then trails on the replay.
+  assert.deepEqual(
+    swings([
+      turn('t1', 1, 'alice', 'chance', 20),
+      turn('t2', 2, 'bob', 'sucker', 50, 'punched'),
+      turn('t3', 3, 'bob', 'ones', 2),
+      turn('t4', 4, 'alice', 'twos', 4),
+      turn('t5', 5, 'bob', 'threes', 9),
+    ]),
+    { biggestLead: { playerId: 'bob', points: 30 }, leadChanges: 1 },
+  );
+  // A Mulligan of a submitted turn erases it the same way.
+  assert.deepEqual(
+    swings([
+      turn('t1', 1, 'alice', 'chance', 20),
+      turn('t2', 2, 'bob', 'chance', 25, 'mulliganed'),
+      turn('t3', 3, 'bob', 'chance', 10),
+    ]),
+    { biggestLead: { playerId: 'alice', points: 10 }, leadChanges: 1 },
+  );
 });
 
 test('a game with no turns has no swings', () => {

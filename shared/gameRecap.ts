@@ -78,7 +78,7 @@ export function buildGameRecap({
   const effectiveTurns = getEffectiveStatTurns(turns);
 
   return {
-    ...scoreSwings(effectiveTurns, players),
+    ...scoreSwings(turns, players),
     players: players.map((player) => {
       const own = actions.filter((action) => action.actor_id === player.id);
       const punches = own.filter((action) => action.action_type === 'sucker_punch');
@@ -128,7 +128,10 @@ export function buildGameRecap({
 // Scores are compared only at the end of a round, when both players have
 // filled the same number of boxes; mid-round, whoever just played is always a
 // box ahead. Lead changes count only when a different player takes a real
-// lead; a tie in between does not change who led last.
+// lead; a tie in between does not change who led last. The game is replayed as
+// it happened: a turn later punched away or Mulliganed counts until it is
+// erased, which is always just before the next turn, its replay or the
+// puncher's own.
 function scoreSwings(turns: SuckerStatTurn[], players: Player[]) {
   const [first, second] = players;
   if (!first || !second) return { biggestLead: null, leadChanges: 0 };
@@ -137,11 +140,20 @@ function scoreSwings(turns: SuckerStatTurn[], players: Player[]) {
   let biggestLead: GameRecap['biggestLead'] = null;
   let leadChanges = 0;
   let leaderId: string | null = null;
+  let erase: (() => void) | null = null;
 
-  for (const turn of turns) {
+  for (const turn of [...turns].sort((left, right) => left.turn_index - right.turn_index)) {
+    erase?.();
+    erase = null;
     const scorecard = scorecards[turn.player_id];
     if (!scorecard) continue;
-    scorecard[toScoreCategory(turn.category)] = turn.score;
+    const category = toScoreCategory(turn.category);
+    scorecard[category] = turn.score;
+    if (turn.status === 'punched' || turn.status === 'mulliganed') {
+      erase = () => {
+        scorecard[category] = null;
+      };
+    }
     const filled = (playerId: string) => Object.values(scorecards[playerId]).filter((score) => score !== null).length;
     if (filled(first.id) !== filled(second.id)) continue;
 

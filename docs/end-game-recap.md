@@ -149,7 +149,9 @@ the story. The Punches row counts punches only, not the retired Sucker Blocker.
   Player 2 burned 5 tokens for a 0 on Sucker." or "...for 25 on Full house,
   then got punched." A tie goes to the turn whose score stood.
 - **Lead changes and biggest lead** are measured at the end of each round, when
-  both players have filled the same number of boxes.
+  both players have filled the same number of boxes. They replay the game as it
+  happened: a score later punched away or Mulliganed counts until it is erased,
+  so a lead that was punched away is still a lead change.
 
 ## Implementation
 
