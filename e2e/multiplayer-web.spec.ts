@@ -53,7 +53,7 @@ test('a real Realtime update reaches the board while fallback timers are paused'
   const runId = crypto.randomUUID();
   const alice = await createUser(`realtime-alice-${runId}`, 'Realtime Alice');
   const bob = await createUser(`realtime-bob-${runId}`, 'Realtime Bob');
-  const { game } = await invokeTestGameAction(alice, { type: 'create_game', opponentProfileId: bob.id });
+  const { game } = await invokeTestGameAction(bob, { type: 'create_game', opponentProfileId: alice.id });
   const frames: string[] = [];
   const page = await openAuthedPage(browser, alice, undefined, 'success', true, (page) => {
     page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => frames.push(String(payload))));
@@ -88,10 +88,10 @@ test('Jab keeps cards stable and other eligible buttons visible while sending', 
   const alice = await createUser(`jab-alice-${runId}`, 'Alice Jab E2E');
   const bob = await createUser(`jab-bob-${runId}`, 'Bob Jab E2E');
   const charlie = await createUser(`jab-charlie-${runId}`, 'Charlie Jab E2E');
-  const game = (await invokeTestGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game;
-  const otherGame = (await invokeTestGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game;
+  const game = (await invokeTestGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game;
+  const otherGame = (await invokeTestGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game;
   const differentOpponentGame = (
-    await invokeTestGameAction(charlie, { opponentProfileId: bob.id, type: 'create_game' })
+    await invokeTestGameAction(bob, { opponentProfileId: charlie.id, type: 'create_game' })
   ).game;
   const page = await openAuthedPage(browser, bob);
   await dismissTurnNotificationPrompt(page);
@@ -187,7 +187,7 @@ for (const cost of [2, 1]) {
     const runId = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
     const alice = await createUser(`counter-alice-${runId}`, 'Alice Counter E2E');
     const bob = await createUser(`counter-bob-${runId}`, 'Bob Counter E2E');
-    let game = (await invokeTestGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game;
+    let game = (await invokeTestGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game;
     await invokeTestGameAction(alice, { gameId: game.id, type: 'roll' });
     game = (await invokeTestGameAction(alice, { gameId: game.id, category: 'ones', type: 'score_category' })).game;
     await prepareTestMiss(bob, game);
@@ -244,7 +244,7 @@ for (const hits of [1, 2]) {
     const runId = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
     const alice = await createUser(`revenge-alice-${runId}`, 'Alice Revenge E2E');
     const bob = await createUser(`revenge-bob-${runId}`, 'Bob Revenge E2E');
-    let game = (await invokeTestGameAction(alice, { opponentProfileId: bob.id, type: 'create_game' })).game;
+    let game = (await invokeTestGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game;
     for (let hit = 0; hit < hits; hit++) {
       await invokeTestGameAction(alice, { gameId: game.id, type: 'roll' });
       game = (await invokeTestGameAction(alice, { gameId: game.id, category: 'ones', type: 'score_category' })).game;
@@ -2034,7 +2034,8 @@ const pageUsers = new WeakMap<Page, TestUser>();
 async function createAcceptedGame(creatorPage: Page, joinerPage: Page) {
   const creator = pageUsers.get(creatorPage)!;
   const joiner = pageUsers.get(joinerPage)!;
-  const { game } = await invokeTestGameAction(creator, { type: 'create_game', opponentProfileId: joiner.id });
+  // The challenged player goes first, so the joiner challenges the creator.
+  const { game } = await invokeTestGameAction(joiner, { type: 'create_game', opponentProfileId: creator.id });
   return game.id;
 }
 

@@ -73,6 +73,7 @@ import {
   reportServerError,
 } from '../_shared/monitoring.ts';
 import { getRageQuitReplyText, isRageQuitReplyId, type RageQuitReplyId } from '../_shared/rageQuit.ts';
+import { getGameCancelRole } from '../_shared/gameCancellation.ts';
 import {
   buildTurnTimeoutNotification,
   buildTurnTimeoutWarning,
@@ -89,6 +90,8 @@ type GameRow = Database['public']['Tables']['games']['Row'];
 type TurnRow = Database['public']['Tables']['turns']['Row'];
 type ActionType = Database['public']['Tables']['turn_actions']['Insert']['action_type'];
 type ActionResult = {
+  // Set when the player a game was started against declines it.
+  declinedByName?: string;
   game?: GameRow;
   inviteCode?: string;
   notificationProfileIds?: string[];
@@ -98,6 +101,8 @@ type ActionResult = {
 };
 type NotificationContent = {
   body: string;
+  // Web notifications with the same tag replace each other. Defaults to one per game.
+  tag?: string;
   title: string;
 };
 type GameBadgeCountRow = Pick<Database['public']['Tables']['games']['Row'], 'current_player_id' | 'id' | 'status'>;
@@ -119,6 +124,7 @@ type ActionInput =
   | { type: 'create_invite' }
   | { type: 'accept_invite'; inviteCode: string }
   | { type: 'remove_game'; gameId: string }
+  | { type: 'cancel_game'; gameId: string; blockOpponent?: boolean }
   | { type: 'rematch_game'; gameId: string }
   | { type: 'nudge_turn'; gameId: string }
   | { type: 'taunt'; gameId: string; tauntId: TauntId }
@@ -318,6 +324,8 @@ async function applyAction(
       return acceptInvite(admin, actorId, action.inviteCode, mutationState);
     case 'remove_game':
       return removeGameFromList(admin, actorId, action.gameId, mutationState);
+    case 'cancel_game':
+      return cancelUnansweredGame(admin, actorId, action.gameId, action.blockOpponent === true, mutationState);
     case 'rematch_game':
       return createRematchGame(admin, actorId, action.gameId, mutationState);
     case 'nudge_turn':
@@ -483,6 +491,19 @@ function queueActionNotifications(admin: DbClient, actorId: string, action: Noti
 }
 
 async function sendActionNotifications(admin: DbClient, actorId: string, action: NotifiedAction, result: ActionResult) {
+  if (action.type === 'cancel_game') {
+    const starterIds = result.notificationProfileIds?.filter((profileId) => profileId !== actorId);
+    if (!result.declinedByName || !starterIds?.length) return;
+    // The game is gone, so the notification opens the games list. Its own tag
+    // keeps two declines from replacing each other on web.
+    const content = {
+      body: `${result.declinedByName} declined your game.`,
+      tag: `sucker-declined-${action.gameId}`,
+      title: 'Game declined',
+    };
+    await sendGameNotifications(admin, null, starterIds, action.type, async () => () => content);
+    return;
+  }
   const game = result.game;
   // Nobody is told about their own move, but a timeout happens to its player.
   const profileIds =
@@ -510,7 +531,7 @@ async function sendActionNotifications(admin: DbClient, actorId: string, action:
 // Content is prepared only when a recipient has somewhere to receive it.
 async function sendGameNotifications(
   admin: DbClient,
-  gameId: string,
+  gameId: string | null,
   profileIds: string[],
   actionType: string,
   loadContentBuilder: () => Promise<NotificationContentBuilder>,
@@ -551,7 +572,7 @@ async function sendGameNotifications(
         data: {
           actionType,
           badgeCount: badgeCounts.get(pushToken.profile_id) ?? 0,
-          gameId,
+          ...(gameId ? { gameId } : {}),
           url: getGameNotificationUrl(gameId),
         },
         sound: 'default',
@@ -643,7 +664,7 @@ async function sendWebPushNotifications(
   admin: DbClient,
   subscriptions: WebPushSubscriptionRow[] | null,
   actionType: string,
-  gameId: string,
+  gameId: string | null,
   contentFor: NotificationContentBuilder,
   badgeCounts: Map<string, number>,
 ) {
@@ -675,7 +696,8 @@ async function sendWebPushNotifications(
             actionType,
             badgeCount: badgeCounts.get(subscription.profile_id) ?? 0,
             body: content.body,
-            gameId,
+            ...(gameId ? { gameId } : {}),
+            ...(content.tag ? { tag: content.tag } : {}),
             title: content.title,
             url: getGameNotificationUrl(gameId),
           }),
@@ -780,8 +802,8 @@ function getWebPushStatusCode(error: unknown) {
   return typeof maybeStatusCode === 'number' ? maybeStatusCode : null;
 }
 
-function getGameNotificationUrl(gameId: string) {
-  return `/?game=${encodeURIComponent(gameId)}`;
+function getGameNotificationUrl(gameId: string | null) {
+  return gameId ? `/?game=${encodeURIComponent(gameId)}` : '/';
 }
 
 function buildNotificationContent(
@@ -819,7 +841,7 @@ function buildNotificationContent(
     case 'create_game':
     case 'rematch_game':
       return {
-        body: `${actorName} started a game with you.`,
+        body: `${actorName} started a game with you. You go first.`,
         title: 'New Sucker! game',
       };
     case 'accept_invite':
@@ -968,6 +990,13 @@ function toAction(value: unknown): Action {
         requestId,
         type,
       };
+    case 'cancel_game': {
+      const blockOpponent = action.blockOpponent;
+      if (blockOpponent !== undefined && typeof blockOpponent !== 'boolean') {
+        throw new Error('Invalid multiplayer action field: blockOpponent.');
+      }
+      return { blockOpponent, gameId: readString(action, 'gameId'), requestId, type };
+    }
     case 'remove_game':
     case 'rematch_game':
     case 'nudge_turn':
@@ -1093,6 +1122,7 @@ async function createRemoteGame(
   if (actorId === opponentId) {
     throw new Error('Choose a different opponent.');
   }
+  await assertPlayersCanStartGame(admin, actorId, opponentId);
 
   const { data: profiles, error } = await admin
     .from('profiles')
@@ -1112,10 +1142,12 @@ async function createRemoteGame(
     throw new Error('Unable to load both players.');
   }
 
+  // The challenged player goes first, so they decide whether to play before
+  // seeing any of the starter's dice (see shared/gameCancellation.ts).
   const gameId = crypto.randomUUID();
   const state = createGameState(gameId, [
-    { id: actorProfile.id, name: actorProfile.display_name },
     { id: opponentProfile.id, name: opponentProfile.display_name },
+    { id: actorProfile.id, name: actorProfile.display_name },
   ]);
 
   mutationState.mayHaveWritten = true;
@@ -1123,7 +1155,7 @@ async function createRemoteGame(
     .from('games')
     .insert({
       created_by: actorId,
-      current_player_id: actorId,
+      current_player_id: opponentId,
       id: gameId,
       state,
       status: 'active',
@@ -1138,13 +1170,13 @@ async function createRemoteGame(
   const { error: playersError } = await admin.from('game_players').insert([
     {
       game_id: gameId,
-      player_id: actorId,
+      player_id: opponentId,
       seat_index: 0,
       sucker_tokens: startingSuckerTokens,
     },
     {
       game_id: gameId,
-      player_id: opponentId,
+      player_id: actorId,
       seat_index: 1,
       sucker_tokens: startingSuckerTokens,
     },
@@ -1178,24 +1210,20 @@ async function createRematchGame(
 
   const { data: gamePlayers, error: playersError } = await admin
     .from('game_players')
-    .select('player_id, seat_index')
-    .eq('game_id', originalGameId)
-    .order('seat_index');
+    .select('player_id')
+    .eq('game_id', originalGameId);
 
   if (playersError) {
     throw playersError;
   }
-  if (!gamePlayers || gamePlayers.length !== 2) {
+  const rematchOpponentId = gamePlayers?.find((player) => player.player_id !== actorId)?.player_id;
+  if (!gamePlayers || gamePlayers.length !== 2 || !rematchOpponentId) {
     throw new Error('Both players need profiles before starting a rematch.');
   }
 
-  const firstPlayer = gamePlayers.find((player) => player.seat_index === 1);
-  const secondPlayer = gamePlayers.find((player) => player.seat_index === 0);
-  if (!firstPlayer || !secondPlayer) {
-    throw new Error('Unable to determine rematch player order.');
-  }
-
-  const rematchPlayerIds = [firstPlayer.player_id, secondPlayer.player_id];
+  // Like any new game, the player who didn't ask goes first.
+  const rematchPlayerIds = [rematchOpponentId, actorId];
+  await assertPlayersCanStartGame(admin, actorId, rematchOpponentId);
   const { data: profiles, error: profileError } = await admin
     .from('profiles')
     .select('id, display_name')
@@ -1285,6 +1313,7 @@ async function createInvite(admin: DbClient, actorId: string, mutationState: Act
     .insert({
       created_by: actorId,
       current_player_id: null,
+      from_invite: true,
       id: gameId,
       state,
       status: 'inviting',
@@ -1344,6 +1373,7 @@ async function acceptInvite(admin: DbClient, actorId: string, inviteCode: string
   if (invite.invitee_id && invite.invitee_id !== actorId) {
     throw new Error('This invite is for another player.');
   }
+  await assertPlayersCanStartGame(admin, actorId, invite.inviter_id);
 
   const { data: profiles, error: profileError } = await admin
     .from('profiles')
@@ -1440,6 +1470,86 @@ async function removeGameFromList(
   }
 
   return { removedGameId: gameId };
+}
+
+// The player a game was started against may decline it until they move. The
+// starter may cancel it only while neither player has moved. Either way it is
+// deleted for both and never counts.
+async function cancelUnansweredGame(
+  admin: DbClient,
+  actorId: string,
+  gameId: string,
+  blockOpponent: boolean,
+  mutationState: ActionMutationState,
+): Promise<ActionResult> {
+  const game = await loadGameForActor(admin, gameId, actorId);
+  const role = getGameCancelRole(game, actorId, startingSuckerTokens);
+  if (!role) {
+    throw new Error(
+      game.status === 'complete'
+        ? 'This game is already over.'
+        : game.from_invite
+          ? "Invite games can't be declined or cancelled."
+          : game.created_by === actorId
+            ? 'Games can only be cancelled before either player makes a move.'
+            : 'Games can only be declined before either player makes a move.',
+    );
+  }
+
+  // The block goes in first, so a failed block never leaves the game deleted
+  // without it. If the delete then fails, a block made just now is taken back
+  // so the request can be retried cleanly.
+  mutationState.mayHaveWritten = true;
+  const opponent = game.state.players.find((player) => player.id !== actorId);
+  let createdBlock = false;
+  if (blockOpponent && opponent) {
+    const { data: inserted, error: blockError } = await admin
+      .from('player_blocks')
+      .upsert({ blocked_id: opponent.id, blocker_id: actorId }, { ignoreDuplicates: true })
+      .select('blocked_id');
+    if (blockError) throw blockError;
+    createdBlock = Boolean(inserted?.length);
+  }
+
+  try {
+    // Deleting only while the game is unchanged keeps a move committed
+    // meanwhile from being thrown away.
+    const { data: deleted, error } = await admin
+      .from('games')
+      .delete()
+      .eq('id', gameId)
+      .eq('updated_at', game.updated_at)
+      .select('id');
+    if (error) throw error;
+    if (!deleted?.length) {
+      throw new Error('This game just changed. Refresh and try again.');
+    }
+  } catch (deleteError) {
+    if (createdBlock && opponent) {
+      await admin.from('player_blocks').delete().eq('blocker_id', actorId).eq('blocked_id', opponent.id);
+    }
+    throw deleteError;
+  }
+
+  if (role === 'starter') return { removedGameId: gameId };
+  const actorName = game.state.players.find((player) => player.id === actorId)?.name ?? 'Your opponent';
+  return { declinedByName: actorName, notificationProfileIds: [game.created_by], removedGameId: gameId };
+}
+
+// A block on either side stops new games between two players.
+async function assertPlayersCanStartGame(admin: DbClient, actorId: string, opponentId: string) {
+  const { data, error } = await admin
+    .from('player_blocks')
+    .select('blocker_id')
+    // A player cannot block themselves, so this matches only the two pairs.
+    .in('blocker_id', [actorId, opponentId])
+    .in('blocked_id', [actorId, opponentId]);
+  if (error) throw error;
+  if (!data?.length) return;
+  if (data.some((block) => block.blocker_id === actorId)) {
+    throw new Error('You blocked this player. Unblock them from your profile to play.');
+  }
+  throw new Error('This player is not accepting games from you.');
 }
 
 async function nudgeTurn(admin: DbClient, actorId: string, gameId: string, mutationState: ActionMutationState) {

@@ -27,6 +27,7 @@
     "src/ui/gameLayout.ts",
     "src/ui/phoneStage.ts",
     "src/ui/statsFormat.ts",
+    "shared/gameCancellation.ts",
     "shared/redaction.ts",
     "shared/taunts.ts",
     "shared/turnTimeout.ts"

@@ -22,7 +22,7 @@ self.addEventListener('push', (event) => {
       url: targetUrl,
     },
     icon: '/icon.png',
-    tag: gameId ? `sucker-game-${gameId}` : 'sucker-turn',
+    tag: typeof data.tag === 'string' && data.tag ? data.tag : gameId ? `sucker-game-${gameId}` : 'sucker-turn',
   };
 
   event.waitUntil(Promise.all([syncAppBadgeFromPush(badgeCount), self.registration.showNotification(title, options)]));
