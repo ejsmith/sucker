@@ -326,7 +326,8 @@ Rage Quit is surrender, made loud. Quitting must never help the quitter.
 - Both players watch the table blow up once (“KABOOM!”): the board trembles harder and harder, then a flash blows the scorecard apart, the dice tray falls away, and the dice plus one Sucker Token per unspent token burst outward. Hoarding tokens makes the mess bigger.
 - The quitter sees “You rage quit.” The rematch button is locked for 5 seconds (“Breathe… 5”), then reads “Quit quitting.”
 - The winner sees “Victory by Tantrum!” and may send the quitter one insult from a fixed list (“Need a tissue?”, “Bawk bawk bawk.”). It shows on both game-over screens and arrives as a push. It also puts the game back in the quitter's games list, with the insult on the row, until they open it. The quitter cannot say anything.
-- Public shame: a salt shaker (🧂) appears next to the quitter's name in every lobby view for 24 hours, visible to all signed-in players. Rage-quit counts appear in head-to-head and player stats, and recent game history labels the game a rage quit.
+- Public shame: a salt shaker (🧂) appears next to the quitter's name in every lobby view, visible to all signed-in players. Each rage quit adds a shaker for 24 hours from that quit, up to three (🧂🧂🧂), so quitting again the same day piles it on. Rage-quit counts appear in head-to-head and player stats, and recent game history labels the game a rage quit.
+- Defeats: quitting earns its own shame. Lifetime: Crybaby (1 rage quit), Table Flipper (5), Serial Quitter (10), Salt Mine (25). In any 24 hours, the same window as the salt: Hothead (2), Meltdown (3), Scorched Earth (5). For the game quit: Big Bang (10 or more tokens unspent), Flipped a Winner (quit while ahead), Cold Feet (quit before finishing your first turn), and Can't Take a Punch (quit after a landed punch, before replaying the turn). A rage quit earns no other per-game feats or defeats.
 - Stats: a rage quit counts as a game played, a win for the opponent, and a loss for the quitter. Its partial scores and plays never count toward averages, highs, category rates, or score-based achievements.
 
 ⸻
@@ -340,7 +341,7 @@ Async games cannot be stalled forever.
 - Once 7 days or fewer remain, the lobby row for your turn says “Forfeits in N days” (“Forfeits today” on the last day). No confirmations or modals.
 - Removing (hiding) a started game does not stop the clock: hidden games still get warnings and still forfeit. The Remove dialog says so.
 - The forfeit ends the game: the opponent wins regardless of score. Both players get a push (“Bob ran out of time — you win.” / “You ran out of time against Alice.”), and the game-over screen and game history say who ran out of time.
-- Stats match a rage quit: a game played, a win and a loss, and a rating change, but partial scores and plays never count toward averages, highs, rates, or per-game feats. It is not a rage quit: no salt shaker, no rage-quit counts, no Table Flipper, no insult reply.
+- Stats match a rage quit: a game played, a win and a loss, and a rating change, but partial scores and plays never count toward averages, highs, rates, or per-game feats. It is not a rage quit: no salt shaker, no rage-quit counts, no rage-quit defeats, no insult reply.
 - Does not apply to unaccepted invites or computer games.
 
 ⸻

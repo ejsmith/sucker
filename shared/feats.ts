@@ -89,7 +89,11 @@ export type GameFeatKey =
   | 'buyers_remorse'
   | 'shouldve_kept_it'
   | 'so_close'
-  | 'scratch_fever';
+  | 'scratch_fever'
+  | 'big_bang'
+  | 'flipped_a_winner'
+  | 'cold_feet'
+  | 'cant_take_a_punch';
 
 // Per-game feats the database awards when a game completes, because they need
 // ratings or the game's timing. A Rage Quit awards none of them.
@@ -112,7 +116,13 @@ export type MilestoneFeatKey =
   | 'deep_freeze'
   | 'pigeon'
   | 'welcome_mat'
+  | 'crybaby'
   | 'table_flipper'
+  | 'serial_quitter'
+  | 'salt_mine'
+  | 'hothead'
+  | 'meltdown'
+  | 'scorched_earth'
   | 'glutton_for_punishment';
 
 // Turns in a row with a Sucker across all of a player's games, in the order
@@ -273,7 +283,17 @@ export const featCatalog: Record<FeatKey, FeatDefinition> = {
   deep_freeze: defeat('Deep Freeze', 'Lose 10 games in a row.', 'milestone'),
   pigeon: defeat('Pigeon', 'Lose 5 games in a row to the same opponent.', 'milestone'),
   welcome_mat: defeat('Welcome Mat', 'Lose to someone in their first game, after 5 of your own.', 'milestone'),
+  crybaby: defeat('Crybaby', 'Rage quit a game.', 'milestone'),
   table_flipper: defeat('Table Flipper', 'Rage quit 5 games.', 'milestone'),
+  serial_quitter: defeat('Serial Quitter', 'Rage quit 10 games.', 'milestone'),
+  salt_mine: defeat('Salt Mine', 'Rage quit 25 games.', 'milestone'),
+  hothead: defeat('Hothead', 'Rage quit 2 games in 24 hours.', 'milestone'),
+  meltdown: defeat('Meltdown', 'Rage quit 3 games in 24 hours.', 'milestone'),
+  scorched_earth: defeat('Scorched Earth', 'Rage quit 5 games in 24 hours.', 'milestone'),
+  big_bang: defeat('Big Bang', 'Rage quit with 10 or more tokens unspent.'),
+  flipped_a_winner: defeat('Flipped a Winner', 'Rage quit while ahead.'),
+  cold_feet: defeat('Cold Feet', 'Rage quit before finishing your first turn.'),
+  cant_take_a_punch: defeat("Can't Take a Punch", 'Rage quit after taking a punch, before replaying your turn.'),
   glutton_for_punishment: defeat('Glutton for Punishment', 'Lose 100 games and keep playing.', 'milestone'),
 };
 
@@ -540,6 +560,40 @@ export function buildCompletedPlayerFeats({
     if (result.sucker_tokens_leftover >= bigSpendTokens) feats.add('died_rich');
     if (result.sucker_tokens_spent >= bigSpendTokens) feats.add('money_pit');
   }
+
+  return featKeys.filter((key): key is GameFeatKey => feats.has(key as GameFeatKey));
+}
+
+// Defeats a Rage Quit hands the quitter, judged on the game as they left it.
+// A quit earns no other per-game feats.
+export function buildRageQuitDefeats({
+  actions,
+  opponent,
+  player,
+}: {
+  actions: SuckerStatAction[];
+  opponent: Player;
+  player: Player;
+}): GameFeatKey[] {
+  const feats = new Set<GameFeatKey>();
+  if (player.suckerTokens >= bigSpendTokens) feats.add('big_bang');
+  if (totalScore(player.scorecard) > totalScore(opponent.scorecard)) feats.add('flipped_a_winner');
+
+  // A Sucker Deal is a scratch, so it finishes a turn too.
+  let finishedTurn = false;
+  let awaitingReplay = false;
+  for (const action of actions) {
+    if (action.actor_id === player.id) {
+      if (action.action_type === 'score_category' || action.action_type === 'scratch_category') {
+        finishedTurn = true;
+        awaitingReplay = false;
+      }
+    } else if (action.action_type === 'sucker_punch' && payloadValue(action.payload, 'landed') !== false) {
+      awaitingReplay = true;
+    }
+  }
+  if (!finishedTurn) feats.add('cold_feet');
+  if (awaitingReplay) feats.add('cant_take_a_punch');
 
   return featKeys.filter((key): key is GameFeatKey => feats.has(key as GameFeatKey));
 }

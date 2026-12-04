@@ -36,7 +36,7 @@ import {
 } from './notifications';
 import { searchProfiles } from './profiles';
 import { useProfileAvatars } from './useProfileAvatars';
-import { useSaltyProfileIds } from './useSaltyProfileIds';
+import { useSaltLevels } from './useSaltLevels';
 import { getAllTimeOpponentRecord, getHeadToHeadStats, type AllTimeOpponentRecord } from './stats';
 import { useMultiplayerSession } from './useMultiplayerSession';
 import { AppleAccountSection } from './AppleAccountSection';
@@ -270,7 +270,7 @@ export function MultiplayerLobby({
     Boolean(session) && !isReconnecting && !isSessionUnavailable,
     gameListKey,
   );
-  const saltyProfileIds = useSaltyProfileIds(
+  const saltLevels = useSaltLevels(
     [
       ...visibleGames.flatMap((game) => game.state.players.map((player) => player.id)),
       ...searchResults.slice(0, 5).map((result) => result.id),
@@ -1297,7 +1297,7 @@ export function MultiplayerLobby({
                   setPage('completedGameDetail');
                 }}
                 onRematchGame={handleRematchGame}
-                isOpponentSalty={saltyProfileIds.has(getGamePlayers(game, activeProfileId).opponent?.id ?? '')}
+                opponentSaltLevel={saltLevels.get(getGamePlayers(game, activeProfileId).opponent?.id ?? '') ?? 0}
                 profileId={activeProfileId}
               />
             ))
@@ -1329,9 +1329,9 @@ export function MultiplayerLobby({
             onOpenPlayerStats={(game) => void handleOpenCompletedGameStats(game, 'opponent')}
             onOpenStats={(game) => void handleOpenCompletedGameStats(game, null)}
             onRematchGame={handleRematchGame}
-            isOpponentSalty={saltyProfileIds.has(
-              getGamePlayers(selectedCompletedGame, activeProfileId).opponent?.id ?? '',
-            )}
+            opponentSaltLevel={
+              saltLevels.get(getGamePlayers(selectedCompletedGame, activeProfileId).opponent?.id ?? '') ?? 0
+            }
             profileId={activeProfileId}
           />
         ) : (
@@ -1498,7 +1498,7 @@ export function MultiplayerLobby({
                   <Text numberOfLines={1} style={[lobbyStyles.resultName, lobbyStyles.nameRowText]}>
                     {result.display_name}
                   </Text>
-                  {saltyProfileIds.has(result.id) && <SaltBadge size={11} />}
+                  <SaltBadge level={saltLevels.get(result.id) ?? 0} size={11} />
                 </View>
                 {result.username && (
                   <Text numberOfLines={1} style={lobbyStyles.resultUsername}>
@@ -2011,7 +2011,7 @@ export function MultiplayerLobby({
           <View>
             <View style={lobbyStyles.nameRow}>
               <Text style={lobbyStyles.welcomeText}>Hi, {playerName}</Text>
-              {profileId && saltyProfileIds.has(profileId) && <SaltBadge size={12} />}
+              {profileId && <SaltBadge level={saltLevels.get(profileId) ?? 0} size={12} />}
             </View>
             <Text style={lobbyStyles.subtleText}>
               {unfinishedGameCount} active {unfinishedGameCount === 1 ? 'game' : 'games'}
@@ -2084,7 +2084,7 @@ export function MultiplayerLobby({
                 onJabGame={handleJabGame}
                 profileId={activeProfileId}
                 isBusy={isBusy || isLoading}
-                isOpponentSalty={saltyProfileIds.has(getGamePlayers(game, activeProfileId).opponent?.id ?? '')}
+                opponentSaltLevel={saltLevels.get(getGamePlayers(game, activeProfileId).opponent?.id ?? '') ?? 0}
               />
             ))
           )}
@@ -2490,7 +2490,7 @@ function GameListItem({
   avatarUrl,
   game,
   isBusy,
-  isOpponentSalty,
+  opponentSaltLevel,
   now,
   onOpenGame,
   onRemoveGame,
@@ -2500,7 +2500,7 @@ function GameListItem({
   avatarUrl?: string | null;
   game: RemoteGameRow;
   isBusy: boolean;
-  isOpponentSalty: boolean;
+  opponentSaltLevel: number;
   now: number;
   onOpenGame: (gameId: string) => void;
   onRemoveGame: (game: RemoteGameRow) => void;
@@ -2586,7 +2586,7 @@ function GameListItem({
                 <Text numberOfLines={1} style={[lobbyStyles.gameOpponent, lobbyStyles.nameRowText]}>
                   {opponentName}
                 </Text>
-                {isOpponentSalty && <SaltBadge />}
+                <SaltBadge level={opponentSaltLevel} />
               </View>
               <Text
                 style={[
@@ -2636,7 +2636,7 @@ function CompletedGameListItem({
   avatarUrl,
   game,
   isBusy,
-  isOpponentSalty,
+  opponentSaltLevel,
   onOpenGame,
   onRematchGame,
   profileId,
@@ -2644,7 +2644,7 @@ function CompletedGameListItem({
   avatarUrl?: string | null;
   game: RemoteGameRow;
   isBusy: boolean;
-  isOpponentSalty: boolean;
+  opponentSaltLevel: number;
   onOpenGame: (game: RemoteGameRow) => void;
   onRematchGame: (game: RemoteGameRow) => void;
   profileId: string;
@@ -2676,7 +2676,7 @@ function CompletedGameListItem({
               <Text numberOfLines={1} style={[lobbyStyles.gameOpponent, lobbyStyles.nameRowText]}>
                 {opponentName}
               </Text>
-              {isOpponentSalty && <SaltBadge />}
+              <SaltBadge level={opponentSaltLevel} />
             </View>
             <Text
               style={[
@@ -2724,7 +2724,7 @@ function CompletedGameScorecard({
   avatarUrl,
   game,
   isBusy,
-  isOpponentSalty,
+  opponentSaltLevel,
   onOpenPlayerStats,
   onOpenStats,
   onRematchGame,
@@ -2733,7 +2733,7 @@ function CompletedGameScorecard({
   avatarUrl?: string | null;
   game: RemoteGameRow;
   isBusy: boolean;
-  isOpponentSalty: boolean;
+  opponentSaltLevel: number;
   onOpenPlayerStats: (game: RemoteGameRow) => void;
   onOpenStats: (game: RemoteGameRow) => void;
   onRematchGame: (game: RemoteGameRow) => void;
@@ -2777,7 +2777,7 @@ function CompletedGameScorecard({
               <Text numberOfLines={1} style={[lobbyStyles.completedScoreTitle, lobbyStyles.nameRowText]}>
                 {opponent.name}
               </Text>
-              {isOpponentSalty && <SaltBadge />}
+              <SaltBadge level={opponentSaltLevel} />
             </View>
             <Text style={lobbyStyles.completedScoreDate}>
               {formatCompletedDate(game.completed_at ?? game.updated_at)}
