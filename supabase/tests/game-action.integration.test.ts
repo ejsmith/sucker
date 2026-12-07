@@ -1,3 +1,4 @@
+import { Client as PostgresClient } from 'jsr:@db/postgres@0.19.5';
 import { createClient, type Session, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import type { Database } from '../functions/_shared/database.types.ts';
 import { deliverActionNotifications } from '../functions/_shared/notificationDelivery.ts';
@@ -1491,8 +1492,13 @@ Deno.test('game-action persists extra roll, mulligan, and sucker punch chance st
   assertEquals(firstScore.status, 'response_window');
   assertString(firstScore.last_turn_id);
   assertPlayerTokens(firstScore, alice.id, startingSuckerTokens - suckerTokenCosts.extraRoll);
+  const firstTurn = await loadTurn(firstScore.last_turn_id);
+  assertEquals([firstTurn.extra_rolls, firstTurn.mulligans, firstTurn.scratched], [1, 0, false]);
+  assertEquals(firstScore.state.turnSpend, undefined);
 
   const mulligan = (await invokeGameAction(alice, { gameId: game.id, type: 'mulligan' })).game as GameRow;
+  // The replay carries what the mulliganed turn already cost.
+  assertEquals(mulligan.state.turnSpend, { extraRolls: 1, mulligans: 1 });
   assertEquals(mulligan.status, 'active');
   assertEquals(mulligan.current_player_id, alice.id);
   assertPlayerTokens(mulligan, alice.id, startingSuckerTokens - suckerTokenCosts.extraRoll - suckerTokenCosts.mulligan);
@@ -1509,6 +1515,8 @@ Deno.test('game-action persists extra roll, mulligan, and sucker punch chance st
   ).game as GameRow;
   assertEquals(secondScore.status, 'response_window');
   assertString(secondScore.last_turn_id);
+  const secondTurn = await loadTurn(secondScore.last_turn_id);
+  assertEquals([secondTurn.extra_rolls, secondTurn.mulligans], [1, 1]);
 
   await invokeGameAction(bob, { gameId: game.id, turnId: secondScore.last_turn_id, type: 'prepare_sucker_punch' });
 
@@ -1524,6 +1532,8 @@ Deno.test('game-action persists extra roll, mulligan, and sucker punch chance st
   assertPlayerTokens(punched, bob.id, startingSuckerTokens - suckerTokenCosts.suckerPunch);
   assertEquals((await loadTurn(secondScore.last_turn_id)).status, 'punched');
   assertEquals(punched.state.players.find((player) => player.id === alice.id)?.scorecard.ones, null);
+  // The replay of a punched turn starts with nothing bought.
+  assertEquals(punched.state.turnSpend, undefined);
 
   await invokeGameAction(bob, { gameId: game.id, tauntId: 'sucker-punched', type: 'taunt' });
 
@@ -1553,6 +1563,50 @@ Deno.test('game-action persists extra roll, mulligan, and sucker punch chance st
   assertEquals(actionPayloadValue(punchAction?.payload, 'landed'), true);
   assertEquals(actionPayloadValue(punchAction?.payload, 'chanceDie'), 6);
   assertEquals(actionPayloadValue(punchAction?.payload, 'chancePercent'), 75);
+
+  // A Sucker Deal records what was bought before it, and never rolled.
+  await invokeGameAction(alice, { gameId: game.id, held: falseHeld, type: 'extra_roll' });
+  const dealt = (
+    await invokeGameAction(alice, { category: 'twos', gameId: game.id, held: falseHeld, type: 'scratch_category' })
+  ).game as GameRow;
+  const dealtTurn = await loadTurn(dealt.last_turn_id);
+  assertEquals(
+    [dealtTurn.extra_rolls, dealtTurn.mulligans, dealtTurn.roll_count, dealtTurn.score, dealtTurn.scratched],
+    [1, 0, 0, 0, true],
+  );
+  assertEquals(dealt.state.turnSpend, undefined);
+});
+
+Deno.test('turns record a Sucker Deal after rolling, and spend from before tracking as unknown', async () => {
+  const [alice, bob] = await createUsers('deal-after-roll', ['Alice', 'Bob']);
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
+
+  // Alice rolls, then takes a Sucker Deal anyway.
+  const passed = await scratchAndPass(game.id, alice, bob, 'largeStraight');
+  const dealtTurn = await loadTurn(passed.last_turn_id);
+  assertEquals(
+    [dealtTurn.scratched, dealtTurn.roll_count, dealtTurn.score, dealtTurn.extra_rolls, dealtTurn.mulligans],
+    [true, 1, 0, 0, 0],
+  );
+
+  // Bob's turn was underway when spend tracking shipped: he bought an Extra
+  // Roll that left no spend record.
+  await invokeGameAction(bob, { gameId: game.id, held: falseHeld, type: 'roll' });
+  const underway = await loadGameRow(game.id);
+  const { turnSpend: _none, ...untracked } = underway.state;
+  assertNoError(
+    (
+      await admin
+        .from('games')
+        .update({ state: { ...untracked, extraRollsAvailable: 1 } })
+        .eq('id', game.id)
+    ).error,
+  );
+  const scored = (
+    await invokeGameAction(bob, { category: 'chance', gameId: game.id, held: falseHeld, type: 'score_category' })
+  ).game as GameRow;
+  const unknownTurn = await loadTurn(scored.last_turn_id);
+  assertEquals([unknownTurn.extra_rolls, unknownTurn.mulligans, unknownTurn.scratched], [null, null, false]);
 });
 
 Deno.test('a missed punch persists a two-token counterpunch, including retries and token accounting', async () => {
@@ -1917,6 +1971,62 @@ Deno.test('game-action lets a punched player replay instead of blocking', async 
   );
 });
 
+Deno.test('Wrong Box is awarded on the move, and its backfill migration agrees', async () => {
+  const [alice, bob] = await createUsers('wrong-box', ['Alice', 'Bob']);
+  const gameId = ((await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow)
+    .id;
+  const roll = (user: TestUser) => invokeGameAction(user, { gameId, held: falseHeld, type: 'roll' });
+  const score = (user: TestUser, category: ScoreCategory, type = 'score_category') =>
+    invokeGameAction(user, { category, gameId, held: falseHeld, type });
+  const pass = (user: TestUser) => invokeGameAction(user, { gameId, type: 'pass_response' });
+
+  // The fixed test die rolls five 1s. Alice plays hers in Ones with the Sucker
+  // box empty: Wrong Box.
+  await roll(alice);
+  await score(alice, 'ones');
+  // Bob deals Twos away before rolling. The dice still read five 1s, but he
+  // never rolled them.
+  await pass(bob);
+  await score(bob, 'twos', 'scratch_category');
+  // Both fill the Sucker box, then play the next Sucker elsewhere.
+  await pass(alice);
+  await roll(alice);
+  await score(alice, 'sucker');
+  await pass(bob);
+  await roll(bob);
+  await score(bob, 'sucker');
+  await pass(alice);
+  await roll(alice);
+  await score(alice, 'twos');
+  await pass(bob);
+  await roll(bob);
+  await score(bob, 'ones');
+
+  const wrongBoxPlayers = async () =>
+    (
+      await selectMany<{ player_id: string }>(
+        admin.from('player_feats').select('player_id').eq('game_id', gameId).eq('feat_key', 'wrong_box'),
+      )
+    ).map((feat) => feat.player_id);
+  assertEquals(JSON.stringify(await wrongBoxPlayers()), JSON.stringify([alice.id]));
+
+  // The migration's backfill reads only turn rows; it must reach the same answer.
+  assertNoError((await admin.from('player_feats').delete().eq('game_id', gameId).eq('feat_key', 'wrong_box')).error);
+  const database = new PostgresClient(
+    Deno.env.get('SUCKER_TEST_DB_URL') ??
+      `postgresql://postgres:postgres@127.0.0.1:${Deno.env.get('SUPABASE_DB_PORT') ?? '54322'}/postgres`,
+  );
+  await database.connect();
+  try {
+    await database.queryArray(
+      await Deno.readTextFile(new URL('../migrations/20261207130000_add_wrong_box_defeat.sql', import.meta.url)),
+    );
+  } finally {
+    await database.end();
+  }
+  assertEquals(JSON.stringify(await wrongBoxPlayers()), JSON.stringify([alice.id]));
+});
+
 Deno.test('game-action scratches, pass responses, game completion, and stats are written end to end', async () => {
   const [alice, bob, charlie] = await createUsers('completion', ['Alice', 'Bob', 'Charlie']);
   const created = await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' });
@@ -1931,8 +2041,10 @@ Deno.test('game-action scratches, pass responses, game completion, and stats are
     latestGame = await scratchAndPass(gameId, bob, alice, category);
     if (index === 5) {
       // The fixed test die rolls five 1s every turn: a Natural, a Sucker on
-      // every turn so far, and back-to-back with each other. They and the sixth
-      // scratch are awarded the moment they happen, not when the game ends.
+      // every turn so far, and back-to-back with each other. Dealing those
+      // Suckers away with the Sucker box still empty is Wrong Box. These and
+      // the sixth scratch are awarded the moment they happen, not when the
+      // game ends.
       assertEquals(latestGame.status === 'complete', false);
       const midGameFeats = await selectMany<{ feat_key: string; player_id: string }>(
         admin.from('player_feats').select('feat_key, player_id').eq('game_id', gameId),
@@ -1961,6 +2073,7 @@ Deno.test('game-action scratches, pass responses, game completion, and stats are
             'sucker_spree_5',
             'sucker_spree_6',
             'three_peat',
+            'wrong_box',
           ],
         );
       }
@@ -2041,7 +2154,15 @@ Deno.test('game-action scratches, pass responses, game completion, and stats are
   const completionFeats = await selectMany<{ feat_key: string; player_id: string }>(
     admin.from('player_feats').select('feat_key, player_id').eq('game_id', gameId),
   );
-  for (const featKey of ['scratch_fever', 'dead_heat', 'double_digits', 'blitz', 'perfect_ten', 'sucker_spree_10']) {
+  for (const featKey of [
+    'scratch_fever',
+    'wrong_box',
+    'dead_heat',
+    'double_digits',
+    'blitz',
+    'perfect_ten',
+    'sucker_spree_10',
+  ]) {
     assertEquals(
       {
         earned: [alice.id, bob.id].every((id) =>
@@ -2153,6 +2274,151 @@ Deno.test('game-action scratches, pass responses, game completion, and stats are
     actions.filter((action) => action.action_type === 'pass_response').length,
     scoreCategories.length * 2 - 1,
   );
+});
+
+Deno.test('parting shots allow one last word each, and finished games open to every player', async () => {
+  const [alice, bob, charlie] = await createUsers('parting-shots', ['Alice', 'Bob', 'Charlie']);
+  const created = await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' });
+  const gameId = (created.game as GameRow).id;
+  const early = await invokeGameAction(alice, { gameId, lineId: 'scoreboard', type: 'parting_shot' }, 400);
+  assertEquals(early.error, 'Parting shots wait until the game is over.');
+
+  // Every box but Chance is filled, and Alice is up by 3.
+  const startingState = (created.game as GameRow).state;
+  const nearlyDone: GameState = {
+    ...startingState,
+    players: startingState.players.map((player) => ({
+      ...player,
+      scorecard: Object.fromEntries(
+        scoreCategories.map((category) => [
+          category,
+          category === 'chance' ? null : category === 'ones' && player.id === alice.id ? 3 : 0,
+        ]),
+      ) as GameState['players'][number]['scorecard'],
+    })),
+  };
+  assertNoError((await admin.from('games').update({ state: nearlyDone }).eq('id', gameId)).error);
+  // Unfinished games stay private, even to their players.
+  assertEquals((await alice.client.rpc('get_game_recap', { target_game_id: gameId })).error?.code, 'P0002');
+  await scratchAndPass(gameId, alice, bob, 'chance');
+  const finished = await scratchAndPass(gameId, bob, alice, 'chance');
+  assertEquals(finished.status, 'complete');
+  assertEquals(finished.winner_id, alice.id);
+
+  type RecapPayload = {
+    actions: { action_type: string; actor_id: string }[];
+    game: { id: string; state: GameState };
+    players: {
+      display_name: string;
+      feat_keys: string[];
+      player_id: string;
+      rating_after: number | null;
+      rating_before: number | null;
+    }[];
+    turns: { category: string; player_id: string; score: number }[];
+  };
+  const { data: recapData, error: recapError } = await alice.client.rpc('get_game_recap', { target_game_id: gameId });
+  assertNoError(recapError);
+  const recap = recapData as unknown as RecapPayload;
+  assertEquals(recap.game.id, gameId);
+  assertEquals(
+    recap.players.map((row) => [row.player_id, row.display_name]),
+    [
+      [alice.id, 'Alice'],
+      [bob.id, 'Bob'],
+    ],
+  );
+  assertEquals(
+    recap.players.every((row) => row.rating_before !== null && row.rating_after !== null),
+    true,
+  );
+  assertEquals(Number(recap.players[0].rating_after) > Number(recap.players[0].rating_before), true);
+  // The fixed test die rolls five 1s on each first roll.
+  assertEquals(
+    recap.players.every((row) => row.feat_keys.includes('natural')),
+    true,
+  );
+  assertEquals(
+    recap.turns.map((turn) => [turn.player_id, turn.category]),
+    [
+      [alice.id, 'chance'],
+      [bob.id, 'chance'],
+    ],
+  );
+  // A finished game is open to any signed-in player, like the scores on the
+  // boards; the leaderboard links each best score to its game.
+  const outsider = await charlie.client.rpc('get_game_recap', { target_game_id: gameId });
+  assertNoError(outsider.error);
+  assertEquals((outsider.data as unknown as RecapPayload).game.id, gameId);
+  for (const boardName of ['all_time_high_score', 'weekly_high_score'] as const) {
+    const board = await alice.client.rpc('get_leaderboard', { board: boardName, max_rows: 100 });
+    assertNoError(board.error);
+    assertEquals(board.data?.find((row) => row.player_id === alice.id)?.game_id, gameId);
+  }
+  // Signed out, nothing opens.
+  const signedOut = createClient<Database>(supabaseUrl, anonKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  supabaseClients.push(signedOut);
+  assertEquals((await signedOut.rpc('get_game_recap', { target_game_id: gameId })).error?.code, '42501');
+
+  const wrongSet = await invokeGameAction(bob, { gameId, lineId: 'scoreboard', type: 'parting_shot' }, 400);
+  assertEquals(wrongSet.error, 'Choose one of the available lines.');
+  const freeText = await invokeGameAction(bob, { gameId, lineId: 'You stink', type: 'parting_shot' }, 400);
+  assertEquals(freeText.error, 'Choose one of the available lines.');
+
+  // Last words have no time limit, so one landing on a game finished long ago
+  // must still bring it back.
+  assertNoError(
+    (
+      await admin
+        .from('games')
+        .update({ completed_at: daysAgo(30) })
+        .eq('id', gameId)
+    ).error,
+  );
+  await markResultSeen(bob, gameId, (await loadGameRow(gameId)).updated_at);
+  assertEquals((await loadUnseenResults(bob)).includes(gameId), false);
+  // Both players often answer at once. A line that loses the commit race is
+  // replayed, so neither is lost.
+  await Promise.all([
+    invokeGameAction(alice, { gameId, lineId: 'scoreboard', type: 'parting_shot' }),
+    invokeGameAction(bob, { gameId, lineId: 'recount', type: 'parting_shot' }),
+  ]);
+  const said = (await loadGameRow(gameId)).state.partingShots ?? [];
+  assertEquals(said.length, 2);
+  assertEquals(said.find((shot) => shot.playerId === alice.id)?.lineId, 'scoreboard');
+  assertEquals(said.find((shot) => shot.playerId === bob.id)?.lineId, 'recount');
+  // Bob already cleared the result, so Alice's line puts the game back in his list.
+  assertEquals((await loadResultSeen(gameId))[bob.id], false);
+  assertEquals((await loadUnseenResults(bob)).includes(gameId), true);
+  for (const [user, lineId] of [
+    [alice, 'nice-try'],
+    [bob, 'rematch-now'],
+  ] as const) {
+    const done = await invokeGameAction(user, { gameId, lineId, type: 'parting_shot' }, 400);
+    assertEquals(done.error, 'You already said your piece.');
+  }
+  const shotActions = (await loadActions(gameId)).filter((action) => action.action_type === 'parting_shot');
+  assertEquals(shotActions.length, 2);
+
+  // Forfeits take no parting shots.
+  const { partingShots: _said, ...finalState } = (await loadGameRow(gameId)).state;
+  for (const [forfeit, error] of [
+    [{ timedOut: { playerId: bob.id } }, 'Forfeited games get no parting shots.'],
+    [{ rageQuit: { playerId: bob.id } }, 'Rage Quit games get one reply, not parting shots.'],
+  ] as const) {
+    assertNoError(
+      (
+        await admin
+          .from('games')
+          .update({ state: { ...finalState, ...forfeit } })
+          .eq('id', gameId)
+      ).error,
+    );
+    const rejected = await invokeGameAction(alice, { gameId, lineId: 'scoreboard', type: 'parting_shot' }, 400);
+    assertEquals(rejected.error, error);
+  }
 });
 
 Deno.test("Sucker Spree counts Sucker turns in a row across all of a player's games", async () => {

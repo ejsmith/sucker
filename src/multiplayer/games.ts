@@ -36,6 +36,7 @@ import { subscribeToPrivateTopic, type RealtimeStatus } from './sharedRealtime';
 import { getTurnTauntScenario, isTauntId, type TauntId } from '../../shared/taunts';
 import { jabCooldownMs } from './jab';
 import { rageQuitSaltDurationMs, type RageQuitReplyId } from '../../shared/rageQuit';
+import type { PartingShotLineId } from '../../shared/partingShots';
 
 type GameRow = Database['public']['Tables']['games']['Row'];
 type TurnRow = Database['public']['Tables']['turns']['Row'];
@@ -680,6 +681,10 @@ export async function replyToRemoteRageQuit(gameId: string, replyId: RageQuitRep
   return applyMultiplayerAction({ gameId, replyId, type: 'rage_quit_reply' });
 }
 
+export async function sendRemotePartingShot(gameId: string, lineId: PartingShotLineId) {
+  return applyMultiplayerAction({ gameId, lineId, type: 'parting_shot' });
+}
+
 // Latest rage quit within the public salt window, keyed by player id.
 export async function getRecentRageQuits(profileIds: string[], now = Date.now()) {
   const ids = [...new Set(profileIds)].filter(Boolean);
@@ -941,6 +946,12 @@ function toRemoteTurnRow(row: TurnRow): RemoteTurnRow {
     player_id: row.player_id,
     roll_count: row.roll_count,
     score: row.score,
+    // A turn that never rolled can only have been a Sucker Deal.
+    scratched: row.scratched === true || row.roll_count === 0,
+    spend:
+      row.extra_rolls == null || row.mulligans == null
+        ? null
+        : { extraRolls: row.extra_rolls, mulligans: row.mulligans },
     status: row.status,
     turn_index: row.turn_index,
   };
