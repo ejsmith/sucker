@@ -59,6 +59,7 @@ import { getPhoneStageStyle, shouldFillWebViewport } from '../ui/phoneStage';
 import { PlayerProfilePage, StatsPage } from '../ui/StatsPage';
 import { useAppActivity } from '../ui/useAppActivity';
 import { runWithCleanup } from '../ui/runWithCleanup';
+import { startRecoveryRefresh } from './gameRefresh';
 import { useKeyboardStableWindowDimensions } from '../ui/useKeyboardStableWindowDimensions';
 import { PlayerAvatar } from '../ui/PlayerAvatar';
 import { SaltBadge } from '../ui/RageQuit';
@@ -258,7 +259,8 @@ export function MultiplayerLobby({
   const pendingAvatarRecoveryProfileId = useRef<string | null>(null);
   const pendingAvatarSource = useRef<AvatarSource | null>(null);
   const completedGameStatsBackHandler = useRef<(() => void) | null>(null);
-  const refreshGamesInFlight = useRef<Promise<void> | null>(null);
+  const refreshGamesInFlight = useRef<Promise<boolean> | null>(null);
+  const latestGamesRefresh = useRef(0);
   const realtimeRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const profileId = profile?.id ?? session?.user.id ?? null;
   const [hasComputerSave, setHasComputerSave] = useState(false);
@@ -422,21 +424,30 @@ export function MultiplayerLobby({
     );
   }
 
+  // Resolves false when the games could not be loaded. `fresh` skips joining a
+  // request already in flight: one sent before the app was suspended can
+  // resolve after resume with the list as it was before.
   const refreshGames = useCallback(
-    async ({ surfaceError = true }: { surfaceError?: boolean } = {}) => {
+    async ({ surfaceError = true, fresh = false }: { surfaceError?: boolean; fresh?: boolean } = {}) => {
       if (!profileId) {
-        return;
+        return false;
       }
 
-      if (refreshGamesInFlight.current) {
+      if (refreshGamesInFlight.current && !fresh) {
         return refreshGamesInFlight.current;
       }
 
       const loadGamesAndRecord = async () => {
+        const request = ++latestGamesRefresh.current;
         const [gamesResult, recordResult] = await Promise.allSettled([
           onRefreshGames(profileId),
           getAllTimeOpponentRecord(),
         ]);
+        // A newer refresh started meanwhile; let it set the badge, record, and
+        // any error.
+        if (request !== latestGamesRefresh.current) {
+          return;
+        }
         if (gamesResult.status === 'rejected') {
           throw gamesResult.reason;
         }
@@ -451,15 +462,21 @@ export function MultiplayerLobby({
           );
         }
       };
-      const refresh = runWithCleanup(
+      const refresh: Promise<boolean> = runWithCleanup(
         () =>
-          loadGamesAndRecord().catch((refreshError: unknown) => {
-            if (surfaceError) {
-              setMessage(reportErrorMessage(refreshError, 'Unable to refresh games.'));
-            }
-          }),
+          loadGamesAndRecord().then(
+            () => true,
+            (refreshError: unknown) => {
+              if (surfaceError) {
+                setMessage(reportErrorMessage(refreshError, 'Unable to refresh games.'));
+              }
+              return false;
+            },
+          ),
         () => {
-          refreshGamesInFlight.current = null;
+          if (refreshGamesInFlight.current === refresh) {
+            refreshGamesInFlight.current = null;
+          }
         },
       );
       refreshGamesInFlight.current = refresh;
@@ -649,7 +666,19 @@ export function MultiplayerLobby({
       return;
     }
 
-    void refreshGames({ surfaceError: false });
+    // Coming back to the list (app resume, screen focus) needs current games.
+    // The network can lag behind a resume, so retry soon instead of waiting
+    // for the next poll.
+    const cancelResumeRefresh = startRecoveryRefresh({
+      refresh: async () => {
+        if (!(await refreshGames({ surfaceError: false, fresh: true }))) {
+          throw new Error('Unable to refresh games.');
+        }
+      },
+      complete: () => undefined,
+      onFailure: () => undefined,
+      retryDelayMs: 2_000,
+    });
     const unsubscribe = subscribeToGameListChanges(session.user.id, () => {
       if (realtimeRefreshTimer.current) {
         clearTimeout(realtimeRefreshTimer.current);
@@ -661,6 +690,7 @@ export function MultiplayerLobby({
     });
     const timer = setInterval(() => void refreshGames({ surfaceError: false }), 15_000);
     return () => {
+      cancelResumeRefresh();
       unsubscribe();
       clearInterval(timer);
       if (realtimeRefreshTimer.current) {
