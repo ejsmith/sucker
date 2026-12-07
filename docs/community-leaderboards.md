@@ -231,7 +231,7 @@ Wrong Box counts a Sucker scored or dealt away in any other box while no kept
 turn holds the Sucker box, so one erased by a punch empties it again.
 Migration `20261028140000_backfill_sucker_count_feats.sql` credited games that
 finished before the count tiers existed, and
-`20261203130000_add_wrong_box_defeat.sql` credited Wrong Box to games played
+`20261207130000_add_wrong_box_defeat.sql` credited Wrong Box to games played
 before it, from each turn's final dice.
 
 A replay is judged against the score of the turn it erased, a scratch counting

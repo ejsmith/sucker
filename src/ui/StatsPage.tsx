@@ -11,6 +11,7 @@ import {
   type ProfileStats,
 } from '../multiplayer/stats';
 import { getProfilesByIds } from '../multiplayer/profiles';
+import { blockPlayer, isPlayerBlocked, unblockPlayer } from '../multiplayer/blocks';
 import {
   formatRankLine,
   getPlayerCard,
@@ -439,6 +440,9 @@ function PlayerStatsPage({
   const [gameTab, setGameTab] = useState<PastGameTab>('scorecard');
   const [section, setSection] = useState<PlayerProfileSection>('stats');
   const [community, setCommunity] = useState<PlayerCommunity | null>(null);
+  // Whether the viewer blocked the visible player. Stale while another player loads.
+  const [block, setBlock] = useState<{ blocked: boolean; profileId: string } | null>(null);
+  const [isBlockUpdating, setIsBlockUpdating] = useState(false);
   const backButtonRef = useRef<AccessibilityTargetRef | null>(null);
   const playerNavigationPendingRef = useRef(false);
   // Bumped on every Back, so a profile that finishes loading after the player
@@ -446,6 +450,23 @@ function PlayerStatsPage({
   const navigationRef = useRef(0);
   const visibleProfile =
     activeProfile.id === initialProfile.id ? { ...activeProfile, ...initialProfile } : activeProfile;
+
+  useEffect(() => {
+    if (!currentUserProfileId || visibleProfile.id === currentUserProfileId) return;
+    let isMounted = true;
+    const profileId = visibleProfile.id;
+    isPlayerBlocked(currentUserProfileId, profileId)
+      .then((blocked) => {
+        if (isMounted) setBlock({ blocked, profileId });
+      })
+      .catch((blockError: unknown) => {
+        // Without the status, hide the control rather than guess.
+        void reportError(blockError, { Operation: 'Load block status' });
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [currentUserProfileId, visibleProfile.id]);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => focusAccessibilityTarget(backButtonRef.current));
@@ -596,8 +617,26 @@ function PlayerStatsPage({
     );
   }
 
+  async function toggleBlock(blocked: boolean) {
+    if (!currentUserProfileId) return;
+    const profile = visibleProfile;
+    setIsBlockUpdating(true);
+    setMessage(null);
+    await (blocked ? blockPlayer : unblockPlayer)(currentUserProfileId, profile.id).then(
+      () => {
+        setIsBlockUpdating(false);
+        setBlock({ blocked, profileId: profile.id });
+      },
+      (blockError: unknown) => {
+        setIsBlockUpdating(false);
+        setMessage(reportErrorMessage(blockError, blocked ? 'Unable to block player.' : 'Unable to unblock player.'));
+      },
+    );
+  }
+
   const title = page === 'detail' ? 'Game Recap' : 'Player Profile';
   const isCurrentUser = visibleProfile.id === currentUserProfileId;
+  const isBlocked = block?.profileId === visibleProfile.id ? block.blocked : null;
   const communityForProfile = community?.profileId === visibleProfile.id ? community : null;
   // Both profile pages share this header, so switching between them never shifts it.
   const profileHeader = (
@@ -607,11 +646,25 @@ function PlayerStatsPage({
       isLoading={isLoading}
       onOpenGames={() => void openGames()}
       onOpenStats={() => setPage('stats')}
-      onStartGame={onStartGameAgainst && !isCurrentUser ? () => void startGame() : null}
+      isBlocked={isCurrentUser ? null : isBlocked}
+      isBlockUpdating={isBlockUpdating}
+      onStartGame={onStartGameAgainst && !isCurrentUser && !isBlocked ? () => void startGame() : null}
+      onToggleBlock={(blocked) => void toggleBlock(blocked)}
       page={page === 'games' ? 'games' : 'stats'}
       profile={visibleProfile}
     />
   );
+
+  // Blocking is rare, so it sits at the bottom instead of next to Challenge.
+  const blockFooter =
+    !isCurrentUser && isBlocked !== null ? (
+      <PlayerBlockFooter
+        isBlocked={isBlocked}
+        isUpdating={isBlockUpdating}
+        name={visibleProfile.name}
+        onToggle={() => void toggleBlock(!isBlocked)}
+      />
+    ) : null;
 
   return (
     <View
@@ -654,6 +707,7 @@ function PlayerStatsPage({
       {page === 'stats' && (
         <PlayerStatsSummary
           community={communityForProfile}
+          footer={blockFooter}
           header={profileHeader}
           isLoading={isLoading}
           message={message}
@@ -666,6 +720,7 @@ function PlayerStatsPage({
       )}
       {page === 'games' && (
         <PlayerGameHistory
+          footer={blockFooter}
           games={games}
           header={profileHeader}
           isCurrentUser={isCurrentUser}
@@ -712,6 +767,7 @@ function PlayerStatsPage({
 
 function PlayerStatsSummary({
   community,
+  footer,
   header,
   isLoading,
   message,
@@ -722,6 +778,7 @@ function PlayerStatsSummary({
   showHeadToHead,
 }: {
   community: PlayerCommunity | null;
+  footer: ReactNode;
   header: ReactNode;
   isLoading: boolean;
   message: string | null;
@@ -835,6 +892,7 @@ function PlayerStatsSummary({
         ) : (
           <ActivityIndicator color="#FFD329" />
         ))}
+      {footer}
     </ScrollView>
   );
 }
@@ -1046,20 +1104,27 @@ function HeadToHeadStatsComparison({
 // Identity and actions shared by the stats and recent games pages, so switching between them doesn't shift the layout.
 function PlayerProfileHeader({
   card,
+  isBlocked,
+  isBlockUpdating,
   isCurrentUser,
   isLoading,
   onOpenGames,
   onOpenStats,
   onStartGame,
+  onToggleBlock,
   page,
   profile,
 }: {
   card: PlayerCard | null;
+  // Null while unknown or for the viewer's own profile; the control is hidden.
+  isBlocked: boolean | null;
+  isBlockUpdating: boolean;
   isCurrentUser: boolean;
   isLoading: boolean;
   onOpenGames: () => void;
   onOpenStats: () => void;
   onStartGame: (() => void) | null;
+  onToggleBlock: (blocked: boolean) => void;
   page: 'games' | 'stats';
   profile: PlayerStatsProfile;
 }) {
@@ -1098,6 +1163,16 @@ function PlayerProfileHeader({
               {rankLine}
             </Text>
           )}
+          {isBlocked && (
+            <Text
+              maxFontSizeMultiplier={statsMaxFontSizeMultiplier}
+              numberOfLines={1}
+              style={styles.playerBlockedText}
+              testID="player-stats-blocked"
+            >
+              Blocked by you
+            </Text>
+          )}
         </View>
       </View>
       {isCurrentUser && card && !card.show_on_leaderboards && (
@@ -1107,6 +1182,24 @@ function PlayerProfileHeader({
       )}
 
       <View style={styles.playerStatsActions}>
+        {isBlocked && (
+          <Pressable
+            accessibilityHint="Lets you and this player start games with each other again"
+            accessibilityLabel={`Unblock ${profile.name}`}
+            disabled={isBlockUpdating}
+            onPress={() => onToggleBlock(false)}
+            style={({ pressed }) => [
+              styles.playerUnblockButton,
+              isBlockUpdating && styles.disabled,
+              pressed && styles.pressed,
+            ]}
+            testID="player-stats-unblock-button"
+          >
+            <Text maxFontSizeMultiplier={statsMaxFontSizeMultiplier} style={styles.playerUnblockButtonText}>
+              Unblock
+            </Text>
+          </Pressable>
+        )}
         {onStartGame && (
           <Pressable
             disabled={isLoading}
@@ -1162,7 +1255,42 @@ function PlayerProfileHeader({
   );
 }
 
+function PlayerBlockFooter({
+  isBlocked,
+  isUpdating,
+  name,
+  onToggle,
+}: {
+  isBlocked: boolean;
+  isUpdating: boolean;
+  name: string;
+  onToggle: () => void;
+}) {
+  return (
+    <View style={styles.playerBlockFooter} testID="player-stats-block-footer">
+      <Pressable
+        accessibilityLabel={isBlocked ? `Unblock ${name}` : `Block ${name}`}
+        accessibilityRole="button"
+        disabled={isUpdating}
+        onPress={onToggle}
+        style={({ pressed }) => [styles.playerBlockButton, isUpdating && styles.disabled, pressed && styles.pressed]}
+        testID="player-stats-block-button"
+      >
+        <Text maxFontSizeMultiplier={statsMaxFontSizeMultiplier} numberOfLines={1} style={styles.playerBlockButtonText}>
+          {isBlocked ? `Unblock ${name}` : `Block ${name}`}
+        </Text>
+      </Pressable>
+      <Text maxFontSizeMultiplier={statsMaxFontSizeMultiplier} style={styles.playerBlockFooterText}>
+        {isBlocked
+          ? 'Blocked. Neither of you can start a game with the other. Games already going keep going.'
+          : 'Stops new games between you, both ways. Games already going keep going.'}
+      </Text>
+    </View>
+  );
+}
+
 function PlayerGameHistory({
+  footer,
   games,
   header,
   isCurrentUser,
@@ -1170,6 +1298,7 @@ function PlayerGameHistory({
   message,
   onOpenGame,
 }: {
+  footer: ReactNode;
   games: ProfileRecentGame[];
   header: ReactNode;
   isCurrentUser: boolean;
@@ -1280,6 +1409,7 @@ function PlayerGameHistory({
           })}
         </View>
       )}
+      {footer}
     </ScrollView>
   );
 }
@@ -1640,6 +1770,57 @@ const styles = StyleSheet.create({
   historyScorePillWin: {
     backgroundColor: '#DFF7A8',
     borderColor: '#2F8F3E',
+  },
+  playerBlockButton: {
+    alignItems: 'center',
+    borderColor: '#FFA89A',
+    borderRadius: 8,
+    borderWidth: 2,
+    height: 40,
+    justifyContent: 'center',
+    maxWidth: '100%',
+    paddingHorizontal: 14,
+  },
+  playerBlockButtonText: {
+    color: '#FFA89A',
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  playerBlockFooter: {
+    alignItems: 'center',
+    gap: 6,
+    paddingBottom: 8,
+    paddingTop: 10,
+    width: '100%',
+  },
+  playerBlockFooterText: {
+    color: '#FFF3C2',
+    fontSize: 12,
+    fontWeight: '800',
+    opacity: 0.8,
+    textAlign: 'center',
+  },
+  playerBlockedText: {
+    color: '#FF8A7A',
+    fontSize: 13,
+    fontWeight: '900',
+    textTransform: 'uppercase',
+  },
+  playerUnblockButton: {
+    alignItems: 'center',
+    backgroundColor: '#3A0A05',
+    borderColor: '#FF8A7A',
+    borderRadius: 9,
+    borderWidth: 2,
+    flex: 1,
+    height: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  playerUnblockButtonText: {
+    color: '#FF8A7A',
+    fontSize: 16,
+    fontWeight: '900',
   },
   playerIdentityCard: {
     alignItems: 'center',

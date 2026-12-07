@@ -60,6 +60,11 @@ export type Database = {
         Insert: { earned_at?: string; feat_key: string; game_id: string; player_id: string };
         Update: never;
       };
+      player_blocks: {
+        Row: { blocked_id: string; blocker_id: string; created_at: string };
+        Insert: { blocked_id: string; blocker_id: string; created_at?: string };
+        Update: never;
+      };
       friendships: {
         Row: {
           addressee_id: string;
@@ -88,6 +93,7 @@ export type Database = {
           current_player_id: string | null;
           id: string;
           last_turn_id: string | null;
+          from_invite: boolean;
           rematch_of_game_id: string | null;
           state: Json;
           status: 'inviting' | 'active' | 'response_window' | 'blocked_response' | 'complete';
@@ -100,6 +106,7 @@ export type Database = {
           created_by: string;
           current_player_id?: string | null;
           id?: string;
+          from_invite?: boolean;
           rematch_of_game_id?: string | null;
           state: Json;
           status?: 'inviting' | 'active' | 'response_window' | 'blocked_response' | 'complete';

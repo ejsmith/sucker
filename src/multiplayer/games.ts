@@ -60,21 +60,32 @@ export class PendingMultiplayerActionError extends Error {
   }
 }
 
+// Declining or cancelling deletes a game, so it can vanish while a player has it open.
+export class GameUnavailableError extends Error {
+  constructor() {
+    super('This game is no longer available.');
+    this.name = 'GameUnavailableError';
+  }
+}
+
 export async function listMyGames() {
   const session = await getCurrentSession();
   if (!session) throw new Error('Sign in to refresh your games.');
-  const [{ data: activeGames, error: activeError }, { data: recentCompletedGames, error: completedError }, unseenGameIds] =
-    await Promise.all([
-      supabase.from('games').select('*').neq('status', 'complete').order('updated_at', { ascending: false }),
-      supabase
-        .from('games')
-        .select('*')
-        .eq('status', 'complete')
-        .order('completed_at', { ascending: false, nullsFirst: false })
-        .order('updated_at', { ascending: false })
-        .limit(25),
-      loadUnseenGameIds(),
-    ]);
+  const [
+    { data: activeGames, error: activeError },
+    { data: recentCompletedGames, error: completedError },
+    unseenGameIds,
+  ] = await Promise.all([
+    supabase.from('games').select('*').neq('status', 'complete').order('updated_at', { ascending: false }),
+    supabase
+      .from('games')
+      .select('*')
+      .eq('status', 'complete')
+      .order('completed_at', { ascending: false, nullsFirst: false })
+      .order('updated_at', { ascending: false })
+      .limit(25),
+    loadUnseenGameIds(),
+  ]);
 
   if (activeError) {
     throw activeError;
@@ -139,10 +150,14 @@ async function loadOlderUnseenGames(gameIds: string[]): Promise<GameRow[]> {
 }
 
 export async function getGame(gameId: string) {
-  const { data, error } = await supabase.from('games').select('*').eq('id', gameId).single();
+  const { data, error } = await supabase.from('games').select('*').eq('id', gameId).maybeSingle();
 
   if (error) {
     throw error;
+  }
+  if (!data) {
+    // Cancelled, declined and removed invites are deleted.
+    throw new GameUnavailableError();
   }
 
   return toRemoteGameRow(data);
@@ -264,6 +279,16 @@ export async function removeRemoteGame(gameId: string) {
   return invokeReliableAction<{ removedGameId: string }>({ gameId, type: 'remove_game' });
 }
 
+// Cancels a game the other player has not answered yet, or declines one started
+// against this player. The game is deleted for both and never counts.
+export async function cancelRemoteGame(gameId: string, { blockOpponent = false } = {}) {
+  return invokeReliableAction<{ removedGameId: string }>({
+    gameId,
+    type: 'cancel_game',
+    ...(blockOpponent ? { blockOpponent } : {}),
+  });
+}
+
 export function recoverPendingMultiplayerActions(actorId: string) {
   const activeRecovery = recoveryPromises.get(actorId);
   if (activeRecovery) {
@@ -295,7 +320,9 @@ async function invokeReliableAction<TResult>(action: MultiplayerAction): Promise
   const { hasPayloadConflict, request } = await getOrCreatePendingAction(session.user.id, action);
   if (hasPayloadConflict) {
     throw new PendingMultiplayerActionError(
-      'Confirming your previous move before applying new dice selections.',
+      action.type === 'cancel_game'
+        ? 'Still finishing your last request for this game. Try again in a moment.'
+        : 'Confirming your previous move before applying new dice selections.',
       request.requestId,
     );
   }
@@ -846,6 +873,7 @@ function toRemoteGameRow(
     created_at: row.created_at,
     created_by: row.created_by,
     current_player_id: row.current_player_id,
+    from_invite: row.from_invite,
     has_unseen_result: hasUnseenResult,
     id: row.id,
     last_turn_id: row.last_turn_id,

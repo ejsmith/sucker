@@ -159,7 +159,7 @@ the story. The Punches row counts punches only, not the retired Sucker Blocker.
 
 ## Implementation
 
-- Migration `20261203121000_add_end_game_recap.sql`: the `parting_shot` action
+- Migration `20261207120000_add_end_game_recap.sql`: the `parting_shot` action
   type, `get_game_recap`, the turn spend columns, and `get_leaderboard`'s
   `game_id`. **Deploy it before the `game-action` function**: the function
   writes the new turn columns on every scored turn, so the other order stalls

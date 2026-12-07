@@ -65,6 +65,7 @@ import {
   getLatestRemoteTaunt,
   getRemoteTauntOpportunity,
   getLatestRemoteBlockedSuckerPunch,
+  GameUnavailableError,
   getGame,
   getTurn,
   hasSeenRageQuit,
@@ -515,6 +516,9 @@ export function RemoteGameScreen({
   const [error, setError] = useState<string | null>(null);
   const [profileId, setProfileId] = useState<string | null>(() => (cachedGame ? gamesProfileId : null));
   const [remoteGame, setRemoteGame] = useState<RemoteGameRow | null>(cachedGame);
+  // Set when this game was declined or cancelled while open.
+  const [removedGameId, setRemovedGameId] = useState<string | null>(null);
+  const isGameRemoved = removedGameId === gameId;
   const isShowingCachedGame = remoteGame !== null && remoteGame === cachedGame;
   const [remoteTaunt, setRemoteTaunt] = useState<RemoteTaunt | null>(null);
   const [remoteTauntOpportunity, setRemoteTauntOpportunity] = useState<RemoteTauntOpportunity | null>(null);
@@ -567,6 +571,21 @@ export function RemoteGameScreen({
     },
     [syncRemoteGameList],
   );
+
+  // Returns whether the error means this game was deleted, and if so shows
+  // that instead of an error.
+  function handleGameRemoved(removalError: unknown) {
+    if (!(removalError instanceof GameUnavailableError)) return false;
+    setRemovedGameId(gameId);
+    setError(null);
+    setNextTurnPrompt(null);
+    if (profileIdRef.current) {
+      void syncRemoteGameList(profileIdRef.current).catch((syncError: unknown) =>
+        console.warn('Unable to refresh games after removal', syncError),
+      );
+    }
+    return true;
+  }
 
   useEffect(() => {
     activeGameIdRef.current = gameId;
@@ -644,6 +663,7 @@ export function RemoteGameScreen({
     }
 
     function handleLoadError(loadError: unknown) {
+      if (handleGameRemoved(loadError)) return;
       void reportError(loadError, { Operation: 'Load remote game' });
       if (isMounted && (!hasGameSnapshot || !profileIdRef.current)) {
         const isTemporary = isTemporarySessionError(loadError);
@@ -687,7 +707,9 @@ export function RemoteGameScreen({
           setIsRealtimeConnected(status === 'SUBSCRIBED');
           if (status === 'SUBSCRIBED') {
             if (!profileIdRef.current) void loadRemoteGame();
-            void refresh.refresh().catch((error) => console.warn('Unable to refresh reconnected game', error));
+            void refresh.refresh().catch((error) => {
+              if (!handleGameRemoved(error)) console.warn('Unable to refresh reconnected game', error);
+            });
           }
         }
       },
@@ -865,8 +887,19 @@ export function RemoteGameScreen({
     tauntOpportunityRefreshKey,
   ]);
 
+  // Deleting a game broadcasts only on each player's channel, not the game's.
   useEffect(() => {
-    if (!remoteGame || !profileId || isRealtimeConnected || !isAppActive) {
+    if (!profileId || !isAppActive || isGameRemoved) {
+      return;
+    }
+
+    return subscribeToGameListChanges(profileId, () => {
+      void getGame(gameId).catch(handleGameRemoved);
+    });
+  }, [gameId, isAppActive, isGameRemoved, profileId]);
+
+  useEffect(() => {
+    if (!remoteGame || !profileId || isRealtimeConnected || !isAppActive || isGameRemoved) {
       return;
     }
 
@@ -881,12 +914,12 @@ export function RemoteGameScreen({
           }
         })
         .catch((pollError) => {
-          setError(reportErrorMessage(pollError, 'Unable to refresh game.'));
+          if (!handleGameRemoved(pollError)) setError(reportErrorMessage(pollError, 'Unable to refresh game.'));
         });
     }, 2500);
 
     return () => clearInterval(interval);
-  }, [gameId, isAppActive, isRealtimeConnected, onGameChange, profileId, remoteGame]);
+  }, [gameId, isAppActive, isGameRemoved, isRealtimeConnected, onGameChange, profileId, remoteGame]);
 
   useEffect(() => {
     if (!profileId || !isAppActive || !isNextTurnPromptReady) {
@@ -946,7 +979,9 @@ export function RemoteGameScreen({
         setError(null);
       },
       (refreshError: unknown) => {
-        setError(reportErrorMessage(refreshError, 'Unable to confirm the previous move.'));
+        if (!handleGameRemoved(refreshError)) {
+          setError(reportErrorMessage(refreshError, 'Unable to confirm the previous move.'));
+        }
       },
     );
   }
@@ -1037,6 +1072,9 @@ export function RemoteGameScreen({
       void confirmPendingAction(actionError.requestId);
     } else {
       setError(reportErrorMessage(actionError, 'Unable to update game.'));
+      // A move on a game that was just declined or cancelled fails; check
+      // whether that is why.
+      void getGame(gameId).catch(handleGameRemoved);
     }
   }
 
@@ -1122,7 +1160,7 @@ export function RemoteGameScreen({
         }
       })
       .catch((refreshError) => {
-        if (isCurrent) {
+        if (isCurrent && !handleGameRemoved(refreshError)) {
           setError(reportErrorMessage(refreshError, 'Unable to refresh game.'));
         }
       });
@@ -1152,16 +1190,27 @@ export function RemoteGameScreen({
   // An open invite has only its creator until a friend accepts. The board needs
   // both players, so wait here; realtime swaps in the board once they join.
   const isWaitingForFriend = Boolean(remoteGame && remoteGame.state.players.length < 2);
-  if (!remoteGame || !profileId || isWaitingForFriend) {
+  if (isGameRemoved || !remoteGame || !profileId || isWaitingForFriend) {
     const loadingStage = (
       <View
         style={[styles.remoteLoadingScreen, remoteStageStyle]}
-        testID={isWaitingForFriend ? 'remote-waiting-for-friend' : 'remote-loading-screen'}
+        testID={
+          isGameRemoved
+            ? 'remote-game-removed'
+            : isWaitingForFriend
+              ? 'remote-waiting-for-friend'
+              : 'remote-loading-screen'
+        }
       >
         <Text maxFontSizeMultiplier={gameMaxFontSizeMultiplier} style={styles.remoteLoadingTitle}>
-          {isWaitingForFriend ? 'Waiting for Friend' : 'Loading Game'}
+          {isGameRemoved ? 'Game Removed' : isWaitingForFriend ? 'Waiting for Friend' : 'Loading Game'}
         </Text>
-        {isWaitingForFriend && !error && (
+        {isGameRemoved && (
+          <Text maxFontSizeMultiplier={gameMaxFontSizeMultiplier} style={styles.remoteMessage}>
+            {"This game was declined or cancelled before it got going, so it doesn't count."}
+          </Text>
+        )}
+        {!isGameRemoved && isWaitingForFriend && !error && (
           <Text maxFontSizeMultiplier={gameMaxFontSizeMultiplier} style={styles.remoteMessage}>
             The game starts when your friend accepts the invite.
           </Text>
@@ -1171,7 +1220,7 @@ export function RemoteGameScreen({
             {error}
           </Text>
         )}
-        {error && (
+        {error && !isGameRemoved && (
           <Pressable
             accessibilityLabel="Retry loading game"
             accessibilityRole="button"

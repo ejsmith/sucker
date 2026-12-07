@@ -104,6 +104,7 @@ export function getActionKey(action: MultiplayerAction) {
     case 'accept_invite':
       return JSON.stringify([action.type, action.inviteCode.trim().toUpperCase()]);
     case 'remove_game':
+    case 'cancel_game':
     case 'rematch_game':
     case 'nudge_turn':
     case 'taunt':
@@ -148,6 +149,9 @@ function hasMatchingActionPayload(existing: MultiplayerAction, incoming: Multipl
       return incoming.type === 'rage_quit_reply' && existing.replyId === incoming.replyId;
     case 'parting_shot':
       return incoming.type === 'parting_shot' && existing.lineId === incoming.lineId;
+    case 'cancel_game':
+      // A pending plain Decline must not stand in for Decline & Block.
+      return incoming.type === 'cancel_game' && Boolean(existing.blockOpponent) === Boolean(incoming.blockOpponent);
     default:
       return true;
   }

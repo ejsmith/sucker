@@ -23,7 +23,15 @@ import {
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { createGameAgainst, createRematch, jabRemoteGame, removeRemoteGame, subscribeToGameListChanges } from './games';
+import {
+  cancelRemoteGame,
+  createGameAgainst,
+  createRematch,
+  jabRemoteGame,
+  removeRemoteGame,
+  subscribeToGameListChanges,
+} from './games';
+import { blockPlayer, listBlockedPlayers, unblockPlayer, type BlockedPlayer } from './blocks';
 import { acceptInviteCode, createInviteGame } from './invites';
 import { recoverPendingAvatar, removeAvatar, selectAvatar, uploadAvatar, type AvatarSource } from './avatars';
 import { deleteCurrentAccount } from './account';
@@ -46,7 +54,7 @@ import { AppleSignInButton } from './AppleSignInButton';
 import type { ProfileInput, RemoteGameRow } from './types';
 import { canJabGame } from './jab';
 import { getWaitStartedAt, sortActiveGames } from './gameOrder';
-import { getWinnerId, totalScore } from '../game';
+import { getWinnerId, startingSuckerTokens, totalScore } from '../game';
 import { getPhoneStageStyle, shouldFillWebViewport } from '../ui/phoneStage';
 import { PlayerProfilePage, StatsPage } from '../ui/StatsPage';
 import { useAppActivity } from '../ui/useAppActivity';
@@ -57,6 +65,7 @@ import { SaltBadge } from '../ui/RageQuit';
 import { getPartingShotPool, getPartingShotText, hasOpponentSpoken } from '../../shared/partingShots';
 import { getRageQuitReplyText } from '../../shared/rageQuit';
 import { formatTurnTimeoutCountdown, turnTimeoutDays } from '../../shared/turnTimeout';
+import { getGameCancelRole, type GameCancelRole } from '../../shared/gameCancellation';
 import { Pressable } from '../ui/Pressable';
 import { formatRecord } from '../ui/statsFormat';
 import { useNetworkStatus } from '../network/NetworkProvider';
@@ -82,7 +91,8 @@ type LobbyPage =
   | 'completedGameStats'
   | 'community'
   | 'pastGame'
-  | 'playerProfile';
+  | 'playerProfile'
+  | 'blockedPlayers';
 type WebNotificationPermission = 'default' | 'denied' | 'granted';
 const publicInviteBaseUrl = 'https://play.sucker.games/invite';
 const privacyPolicyUrl = 'https://play.sucker.games/privacy.html';
@@ -203,6 +213,12 @@ export function MultiplayerLobby({
   const handledPullRefreshRequest = useRef(0);
   const [webPushPromptDismissed, setWebPushPromptDismissed] = useState(readWebPushPromptDismissed);
   const [removeGameToConfirm, setRemoveGameToConfirm] = useState<RemoteGameRow | null>(null);
+  // Null until loaded for the profile or blocked players page.
+  const [blockedPlayers, setBlockedPlayers] = useState<BlockedPlayer[] | null>(null);
+  const [blockedPlayerQuery, setBlockedPlayerQuery] = useState('');
+  // Players unblocked on the blocked players page stay listed until it reloads,
+  // so a mistaken tap can be undone in place.
+  const [unblockedPlayerIds, setUnblockedPlayerIds] = useState<ReadonlySet<string>>(() => new Set());
   const [selectedCompletedGameId, setSelectedCompletedGameId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [page, setCurrentPage] = useState<LobbyPage>('games');
@@ -243,6 +259,10 @@ export function MultiplayerLobby({
     if (nextPage !== 'password') {
       setNewPassword('');
       setConfirmPassword('');
+    }
+    if (nextPage === 'blockedPlayers') {
+      setBlockedPlayerQuery('');
+      setUnblockedPlayerIds(new Set());
     }
     setCurrentPage(nextPage);
   }, []);
@@ -512,6 +532,22 @@ export function MultiplayerLobby({
   }, [leaderboardBoard, page, session]);
 
   useEffect(() => {
+    if ((page !== 'profile' && page !== 'blockedPlayers') || !profileId || !session) return;
+    let active = true;
+    listBlockedPlayers(profileId)
+      .then((players) => {
+        if (active) setBlockedPlayers(players);
+      })
+      .catch((blocksError) => {
+        void reportError(blocksError, { Operation: 'Load blocked players' });
+        if (active) setBlockedPlayers(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [page, profileId, session]);
+
+  useEffect(() => {
     if (page !== 'profile' || !profileId || !session) return;
     let active = true;
     getShowOnLeaderboards(profileId)
@@ -544,7 +580,7 @@ export function MultiplayerLobby({
         completedGameStatsBackHandler.current();
         return true;
       }
-      if (page === 'password') {
+      if (page === 'password' || page === 'blockedPlayers') {
         setMessage(null);
         setPage('profile');
         return true;
@@ -802,24 +838,53 @@ export function MultiplayerLobby({
     setRemoveGameToConfirm(game);
   }
 
-  async function confirmRemoveGame() {
+  async function confirmRemoveGame({ blockOpponent = false } = {}) {
     if (!removeGameToConfirm) {
       return;
     }
 
     const game = removeGameToConfirm;
     const isInvite = game.status === 'inviting';
+    const cancelRole = profileId ? getGameCancelRole(game, profileId, startingSuckerTokens) : null;
+    const opponentName = game.state.players.find((player) => player.id !== profileId)?.name ?? 'They';
     setRemoveGameToConfirm(null);
     await runAction(async () => {
-      await removeRemoteGame(game.id);
+      if (cancelRole) {
+        await cancelRemoteGame(game.id, { blockOpponent });
+      } else {
+        await removeRemoteGame(game.id);
+      }
       if (profileId) {
         onGamesChange(
           profileId,
           visibleGames.filter((currentGame) => currentGame.id !== game.id),
         );
       }
-      setMessage(isInvite ? 'Invite removed.' : 'Game removed.');
+      setMessage(
+        cancelRole === 'starter'
+          ? 'Game cancelled.'
+          : cancelRole === 'recipient'
+            ? blockOpponent
+              ? `Game declined. ${opponentName} can't start games with you.`
+              : 'Game declined.'
+            : isInvite
+              ? 'Invite removed.'
+              : 'Game removed.',
+      );
       await refreshGames({ surfaceError: false });
+    });
+  }
+
+  async function setPlayerBlocked(player: BlockedPlayer, blocked: boolean) {
+    if (!profileId) return;
+    await runAction(async () => {
+      await (blocked ? blockPlayer : unblockPlayer)(profileId, player.id);
+      setUnblockedPlayerIds((current) => {
+        const next = new Set(current);
+        if (blocked) next.delete(player.id);
+        else next.add(player.id);
+        return next;
+      });
     });
   }
 
@@ -1509,6 +1574,7 @@ export function MultiplayerLobby({
   }
 
   if (page === 'playerProfile' && playerProfileId) {
+    const blockedPlayer = blockedPlayers?.find((candidate) => candidate.id === playerProfileId);
     return renderShell(
       <View style={lobbyStyles.fullPageContent} testID="player-profile-safe-host">
         <PlayerProfilePage
@@ -1521,9 +1587,11 @@ export function MultiplayerLobby({
             await refreshGames({ surfaceError: false });
             onOpenGame(result.game.id);
           }}
-          profileAvatarUrl={playerProfileOrigin.avatarUrl ?? profileAvatars[playerProfileId]}
+          profileAvatarUrl={
+            playerProfileOrigin.avatarUrl ?? blockedPlayer?.avatarUrl ?? profileAvatars[playerProfileId]
+          }
           profileId={playerProfileId}
-          profileName={playerProfileOrigin.name ?? 'Player'}
+          profileName={playerProfileOrigin.name ?? blockedPlayer?.displayName ?? 'Player'}
         />
       </View>,
       false,
@@ -1664,6 +1732,146 @@ export function MultiplayerLobby({
         </View>
 
         {(isBusy || isLoading) && <ActivityIndicator color="#FFD329" />}
+        {(message || error) && <Text style={lobbyStyles.message}>{message ?? error}</Text>}
+      </ScrollView>,
+    );
+  }
+
+  if (page === 'blockedPlayers') {
+    const query = blockedPlayerQuery.trim().toLowerCase().replace(/^@/, '');
+    const visibleBlockedPlayers = (blockedPlayers ?? []).filter(
+      (player) =>
+        !query ||
+        player.displayName.toLowerCase().includes(query) ||
+        Boolean(player.username?.toLowerCase().includes(query)),
+    );
+    const stillBlockedCount = (blockedPlayers ?? []).filter((player) => !unblockedPlayerIds.has(player.id)).length;
+    return renderShell(
+      <ScrollView
+        key="blockedPlayers"
+        contentContainerStyle={[lobbyStyles.scrollContent, scrollSafeAreaStyle]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        style={lobbyStyles.scroll}
+        testID="blocked-players-page"
+      >
+        <SuckerLobbyTitle />
+        {renderConnectionNotice()}
+        <ScreenHeader
+          title="Blocked Players"
+          onBack={() => {
+            setMessage(null);
+            setPage('profile');
+          }}
+        />
+        <View style={lobbyStyles.panel}>
+          <Text style={lobbyStyles.blockedIntro}>
+            {
+              "Blocked players can't start games, rematches or invites with you, and you can't with them. Games already going keep going."
+            }
+          </Text>
+          {blockedPlayers === null ? (
+            <ActivityIndicator color="#FFD329" />
+          ) : blockedPlayers.length === 0 ? (
+            <View style={lobbyStyles.emptyState} testID="blocked-players-empty">
+              <Text style={lobbyStyles.emptyTitle}>Nobody blocked</Text>
+              <Text style={lobbyStyles.emptyBody}>
+                Block someone from their player card, or when you decline a game they started.
+              </Text>
+            </View>
+          ) : (
+            <>
+              <Text style={lobbyStyles.blockedCount} testID="blocked-players-count">
+                {stillBlockedCount === 1 ? '1 player blocked' : `${stillBlockedCount} players blocked`}
+              </Text>
+              {blockedPlayers.length > 6 && (
+                <TextInput
+                  accessibilityLabel="Search blocked players"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  onChangeText={setBlockedPlayerQuery}
+                  placeholder="Search by name or @username"
+                  placeholderTextColor="#8A4B12"
+                  style={lobbyStyles.input}
+                  testID="blocked-players-search"
+                  value={blockedPlayerQuery}
+                />
+              )}
+              <View style={lobbyStyles.blockedList}>
+                {visibleBlockedPlayers.map((player, index) => {
+                  const isUnblocked = unblockedPlayerIds.has(player.id);
+                  return (
+                    <View
+                      key={player.id}
+                      style={[lobbyStyles.blockedRow, index > 0 && lobbyStyles.blockedRowDivider]}
+                      testID={`blocked-player-${player.id}`}
+                    >
+                      <Pressable
+                        accessibilityHint="Opens their player card"
+                        accessibilityLabel={player.displayName}
+                        onPress={() => {
+                          openPlayerProfile(
+                            { avatarUrl: player.avatarUrl, id: player.id, name: player.displayName },
+                            'blockedPlayers',
+                          );
+                        }}
+                        style={({ pressed }) => [
+                          lobbyStyles.blockedRowIdentity,
+                          isUnblocked && lobbyStyles.blockedRowUnblocked,
+                          pressed && lobbyStyles.pressed,
+                        ]}
+                      >
+                        <PlayerAvatar avatarUrl={player.avatarUrl} name={player.displayName} size={40} />
+                        <View style={lobbyStyles.resultTextBlock}>
+                          <Text numberOfLines={1} style={lobbyStyles.resultName}>
+                            {player.displayName}
+                          </Text>
+                          {player.username && (
+                            <Text numberOfLines={1} style={lobbyStyles.resultUsername}>
+                              @{player.username}
+                            </Text>
+                          )}
+                          <Text numberOfLines={1} style={lobbyStyles.blockedRowDetail}>
+                            {isUnblocked ? 'Unblocked' : `Blocked ${formatBlockedDate(player.blockedAt)}`}
+                          </Text>
+                        </View>
+                      </Pressable>
+                      <Pressable
+                        accessibilityLabel={
+                          isUnblocked ? `Block ${player.displayName}` : `Unblock ${player.displayName}`
+                        }
+                        accessibilityRole="button"
+                        disabled={isBusy}
+                        onPress={() => void setPlayerBlocked(player, isUnblocked)}
+                        style={({ pressed }) => [
+                          lobbyStyles.blockedRowButton,
+                          isUnblocked && lobbyStyles.blockedRowButtonBlock,
+                          isBusy && lobbyStyles.primaryButtonDisabled,
+                          pressed && lobbyStyles.pressed,
+                        ]}
+                        testID={`${isUnblocked ? 'block' : 'unblock'}-player-${player.id}`}
+                      >
+                        <Text
+                          style={[
+                            lobbyStyles.blockedRowButtonText,
+                            isUnblocked && lobbyStyles.blockedRowButtonBlockText,
+                          ]}
+                        >
+                          {isUnblocked ? 'Block' : 'Unblock'}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  );
+                })}
+                {visibleBlockedPlayers.length === 0 && (
+                  <Text
+                    style={lobbyStyles.blockedNoMatches}
+                  >{`No blocked players match "${blockedPlayerQuery.trim()}".`}</Text>
+                )}
+              </View>
+            </>
+          )}
+        </View>
         {(message || error) && <Text style={lobbyStyles.message}>{message ?? error}</Text>}
       </ScrollView>,
     );
@@ -1839,7 +2047,7 @@ export function MultiplayerLobby({
         </View>
 
         <View style={lobbyStyles.panel}>
-          <Text style={lobbyStyles.sectionTitle}>Hall of Suckers</Text>
+          <Text style={lobbyStyles.sectionTitle}>Privacy</Text>
           <Pressable
             accessibilityRole="switch"
             accessibilityState={{ checked: showOnLeaderboards !== false }}
@@ -1863,6 +2071,22 @@ export function MultiplayerLobby({
               </Text>
             </View>
             <Text style={lobbyStyles.historyButtonText}>{showOnLeaderboards === false ? 'Off' : 'On'}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityLabel={`Blocked players. ${formatBlockedPlayersSummary(blockedPlayers)}`}
+            accessibilityRole="button"
+            onPress={() => {
+              setMessage(null);
+              setPage('blockedPlayers');
+            }}
+            style={({ pressed }) => [lobbyStyles.historyButton, pressed && lobbyStyles.pressed]}
+            testID="open-blocked-players-button"
+          >
+            <View style={lobbyStyles.flexInput}>
+              <Text style={lobbyStyles.historyButtonText}>Blocked Players</Text>
+              <Text style={lobbyStyles.historyButtonSubtext}>{formatBlockedPlayersSummary(blockedPlayers)}</Text>
+            </View>
+            <ForwardChevronIcon />
           </Pressable>
         </View>
 
@@ -2261,38 +2485,94 @@ export function MultiplayerLobby({
         </View>
       )}
 
-      {removeGameToConfirm && (
-        <View style={lobbyStyles.notificationPromptOverlay} testID="remove-game-confirmation">
-          <View accessibilityViewIsModal role="dialog" style={lobbyStyles.notificationPromptCard}>
-            <Text accessibilityRole="header" style={lobbyStyles.notificationPromptTitle}>
-              {removeGameToConfirm.status === 'inviting' ? 'Remove invite?' : 'Remove game?'}
-            </Text>
-            <Text style={lobbyStyles.notificationPromptBody}>{getRemoveGameMessage(removeGameToConfirm)}</Text>
-            <View style={lobbyStyles.notificationPromptActions}>
-              <Pressable
-                disabled={isBusy || isLoading}
-                onPress={() => setRemoveGameToConfirm(null)}
-                style={({ pressed }) => [lobbyStyles.notificationPromptSecondaryButton, pressed && lobbyStyles.pressed]}
-                testID="cancel-remove-game"
-              >
-                <Text style={lobbyStyles.notificationPromptSecondaryText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                disabled={isBusy || isLoading}
-                onPress={() => void confirmRemoveGame()}
-                style={({ pressed }) => [
-                  lobbyStyles.notificationPromptPrimaryButton,
-                  lobbyStyles.removeConfirmButton,
-                  pressed && lobbyStyles.pressed,
-                ]}
-                testID="confirm-remove-game"
-              >
-                <Text style={lobbyStyles.notificationPromptPrimaryText}>Remove</Text>
-              </Pressable>
+      {removeGameToConfirm &&
+        (() => {
+          const cancelRole = getGameCancelRole(removeGameToConfirm, activeProfileId, startingSuckerTokens);
+          const opponentName =
+            removeGameToConfirm.state.players.find((player) => player.id !== activeProfileId)?.name ?? 'Opponent';
+          const copy = getRemoveGameCopy(removeGameToConfirm, cancelRole, opponentName);
+          return (
+            <View style={lobbyStyles.notificationPromptOverlay} testID="remove-game-confirmation">
+              <View accessibilityViewIsModal role="dialog" style={lobbyStyles.notificationPromptCard}>
+                <Text accessibilityRole="header" style={lobbyStyles.notificationPromptTitle}>
+                  {copy.title}
+                </Text>
+                <Text style={lobbyStyles.notificationPromptBody}>{copy.body}</Text>
+                {cancelRole === 'recipient' ? (
+                  // Three choices read best stacked, strongest first.
+                  <View style={lobbyStyles.dialogStackedActions}>
+                    <Pressable
+                      disabled={isBusy || isLoading}
+                      onPress={() => void confirmRemoveGame()}
+                      style={({ pressed }) => [
+                        lobbyStyles.notificationPromptPrimaryButton,
+                        lobbyStyles.removeConfirmButton,
+                        lobbyStyles.dialogStackedButton,
+                        pressed && lobbyStyles.pressed,
+                      ]}
+                      testID="confirm-remove-game"
+                    >
+                      <Text style={[lobbyStyles.notificationPromptPrimaryText, lobbyStyles.removeConfirmText]}>
+                        {copy.confirm}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityLabel={`Decline and block ${opponentName}`}
+                      disabled={isBusy || isLoading}
+                      onPress={() => void confirmRemoveGame({ blockOpponent: true })}
+                      style={({ pressed }) => [
+                        lobbyStyles.notificationPromptSecondaryButton,
+                        lobbyStyles.dialogStackedButton,
+                        pressed && lobbyStyles.pressed,
+                      ]}
+                      testID="confirm-decline-and-block"
+                    >
+                      <Text style={lobbyStyles.declineBlockText}>Decline & Block</Text>
+                    </Pressable>
+                    <Pressable
+                      disabled={isBusy || isLoading}
+                      onPress={() => setRemoveGameToConfirm(null)}
+                      style={({ pressed }) => [lobbyStyles.dialogTextButton, pressed && lobbyStyles.pressed]}
+                      testID="cancel-remove-game"
+                    >
+                      <Text style={lobbyStyles.dialogTextButtonText}>Keep Game</Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  <View style={lobbyStyles.notificationPromptActions}>
+                    <Pressable
+                      disabled={isBusy || isLoading}
+                      onPress={() => setRemoveGameToConfirm(null)}
+                      style={({ pressed }) => [
+                        lobbyStyles.notificationPromptSecondaryButton,
+                        pressed && lobbyStyles.pressed,
+                      ]}
+                      testID="cancel-remove-game"
+                    >
+                      <Text style={lobbyStyles.notificationPromptSecondaryText}>
+                        {cancelRole ? 'Keep Game' : 'Cancel'}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      disabled={isBusy || isLoading}
+                      onPress={() => void confirmRemoveGame()}
+                      style={({ pressed }) => [
+                        lobbyStyles.notificationPromptPrimaryButton,
+                        lobbyStyles.removeConfirmButton,
+                        pressed && lobbyStyles.pressed,
+                      ]}
+                      testID="confirm-remove-game"
+                    >
+                      <Text style={[lobbyStyles.notificationPromptPrimaryText, lobbyStyles.removeConfirmText]}>
+                        {copy.confirm}
+                      </Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
             </View>
-          </View>
-        </View>
-      )}
+          );
+        })()}
     </>,
   );
 }
@@ -2343,10 +2623,33 @@ function isWebShareAbort(error: unknown) {
   return Platform.OS === 'web' && error instanceof DOMException && error.name === 'AbortError';
 }
 
-function getRemoveGameMessage(game: RemoteGameRow) {
-  return game.status === 'inviting'
-    ? 'This cancels the open invite and removes it from your games list.'
-    : `This removes the game from your games list. It still counts, and you forfeit if you don't play your turn within ${turnTimeoutDays} days.`;
+function getRemoveGameCopy(game: RemoteGameRow, cancelRole: GameCancelRole | null, opponentName: string) {
+  if (cancelRole === 'starter') {
+    return {
+      body: `Neither of you has played yet. This deletes the game for you and ${opponentName}, and it won't count.`,
+      confirm: 'Cancel Game',
+      title: 'Cancel game?',
+    };
+  }
+  if (cancelRole === 'recipient') {
+    return {
+      body: `Declining deletes ${opponentName}'s game for both of you, and it won't count. Blocking also stops new games between you.`,
+      confirm: 'Decline',
+      title: 'Decline game?',
+    };
+  }
+  if (game.status === 'inviting') {
+    return {
+      body: 'This cancels the open invite and removes it from your games list.',
+      confirm: 'Remove',
+      title: 'Remove invite?',
+    };
+  }
+  return {
+    body: `This removes the game from your games list. It still counts, and you forfeit if you don't play your turn within ${turnTimeoutDays} days.`,
+    confirm: 'Remove',
+    title: 'Remove game?',
+  };
 }
 
 function canOfferWebPushPrompt() {
@@ -2589,6 +2892,8 @@ function GameListItem({
   const isUnseenResult = game.status === 'complete';
   const needsMe = isMyTurn || isUnseenResult;
   const showJab = canJabGame(game, profileId, now);
+  const cancelRole = getGameCancelRole(game, profileId, startingSuckerTokens);
+  const showDecline = cancelRole === 'recipient' && !showJab;
   const status = getGameStatusLabel(game, profileId);
   const waitPrefix = isMyTurn ? `${opponentName} has waited` : 'You have waited';
   const forfeitCountdown = isMyTurn ? formatTurnTimeoutCountdown(game.turn_started_at, now) : null;
@@ -2596,7 +2901,10 @@ function GameListItem({
     ? getUnseenResultHint(game, profileId, opponentName)
     : game.status === 'inviting'
       ? `Open invite for ${formatElapsed(now, game.updated_at)}`
-      : (forfeitCountdown ?? `${waitPrefix} ${formatElapsed(now, getWaitStartedAt(game))}`);
+      : (forfeitCountdown ??
+        (showDecline
+          ? `New game from ${opponentName}, ${formatElapsedAgo(now, game.created_at)}`
+          : `${waitPrefix} ${formatElapsed(now, getWaitStartedAt(game))}`));
   const [translateX] = useState(() => new Animated.Value(0));
   const panResponder = useMemo(
     () =>
@@ -2635,7 +2943,9 @@ function GameListItem({
         style={({ pressed }) => [lobbyStyles.swipeRemoveAction, pressed && lobbyStyles.pressed]}
         testID={`remove-game-${game.id}`}
       >
-        <Text style={lobbyStyles.swipeRemoveText}>Remove</Text>
+        <Text style={lobbyStyles.swipeRemoveText}>
+          {cancelRole === 'starter' ? 'Cancel' : cancelRole === 'recipient' ? 'Decline' : 'Remove'}
+        </Text>
       </Pressable>
       <Animated.View
         style={[lobbyStyles.swipeGameContent, { transform: [{ translateX }] }]}
@@ -2701,6 +3011,23 @@ function GameListItem({
             testID={`jab-game-${game.id}`}
           >
             <Text style={lobbyStyles.jabButtonText}>Jab</Text>
+          </Pressable>
+        )}
+        {showDecline && (
+          <Pressable
+            accessibilityLabel={`Decline game with ${opponentName}`}
+            disabled={isBusy}
+            onPress={() => onRemoveGame(game)}
+            style={({ pressed }) => [
+              lobbyStyles.jabButton,
+              lobbyStyles.jabButtonOverlay,
+              lobbyStyles.declineButton,
+              isBusy && lobbyStyles.primaryButtonDisabled,
+              pressed && lobbyStyles.pressed,
+            ]}
+            testID={`decline-game-${game.id}`}
+          >
+            <Text style={[lobbyStyles.jabButtonText, lobbyStyles.declineButtonText]}>Decline</Text>
           </Pressable>
         )}
       </Animated.View>
@@ -3011,6 +3338,11 @@ function formatElapsed(now: number, updatedAt: string) {
   return `${Math.floor(elapsedHours / 24)}d`;
 }
 
+function formatElapsedAgo(now: number, startedAt: string) {
+  const elapsed = formatElapsed(now, startedAt);
+  return elapsed === 'just now' ? elapsed : `${elapsed} ago`;
+}
+
 function waitForVisibleRefresh() {
   return new Promise<void>((resolve) => {
     setTimeout(resolve, minimumVisibleRefreshMs);
@@ -3027,6 +3359,22 @@ function formatWinRate(record: AllTimeOpponentRecord) {
   }
 
   return `${Math.round((record.wins / record.gamesPlayed) * 100)}%`;
+}
+
+function formatBlockedPlayersSummary(players: BlockedPlayer[] | null) {
+  if (!players) return "Players who can't start games with you";
+  if (players.length === 0) return 'Nobody blocked';
+  return players.length === 1 ? '1 player blocked' : `${players.length} players blocked`;
+}
+
+function formatBlockedDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
+  });
 }
 
 function formatCompletedDate(value: string) {
@@ -3775,6 +4123,112 @@ const lobbyStyles = StyleSheet.create({
     justifyContent: 'center',
     width: gameCardActionWidth,
   },
+  blockedCount: {
+    color: '#FFD329',
+    fontSize: 13,
+    fontWeight: '900',
+    textTransform: 'uppercase',
+  },
+  blockedIntro: {
+    color: '#FFF3C2',
+    fontSize: 13,
+    fontWeight: '800',
+    lineHeight: 18,
+  },
+  blockedList: {
+    width: '100%',
+  },
+  blockedNoMatches: {
+    color: '#FFF3C2',
+    fontSize: 13,
+    fontWeight: '800',
+    opacity: 0.85,
+    paddingVertical: 12,
+    textAlign: 'center',
+  },
+  blockedRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 10,
+    paddingVertical: 8,
+  },
+  blockedRowButton: {
+    alignItems: 'center',
+    borderColor: '#FFB000',
+    borderRadius: 8,
+    borderWidth: 2,
+    height: 34,
+    justifyContent: 'center',
+    minWidth: 84,
+    paddingHorizontal: 10,
+  },
+  blockedRowButtonBlock: {
+    borderColor: '#FF8A7A',
+  },
+  blockedRowButtonBlockText: {
+    color: '#FF8A7A',
+  },
+  blockedRowButtonText: {
+    color: '#FFD329',
+    fontSize: 12,
+    fontWeight: '900',
+    textTransform: 'uppercase',
+  },
+  blockedRowDetail: {
+    color: '#FFF3C2',
+    fontSize: 11,
+    fontWeight: '800',
+    opacity: 0.75,
+  },
+  blockedRowDivider: {
+    borderTopColor: 'rgba(255, 176, 0, 0.25)',
+    borderTopWidth: 1,
+  },
+  blockedRowIdentity: {
+    alignItems: 'center',
+    flex: 1,
+    flexDirection: 'row',
+    gap: 10,
+    minHeight: 44,
+  },
+  blockedRowUnblocked: {
+    opacity: 0.55,
+  },
+  declineBlockText: {
+    color: '#FFD329',
+    fontSize: 16,
+    fontWeight: '900',
+  },
+  dialogStackedActions: {
+    gap: 8,
+    width: '100%',
+  },
+  // Undo the side-by-side buttons' flex: 1, which collapses them in a column.
+  dialogStackedButton: {
+    flexBasis: 'auto',
+    flexGrow: 0,
+    flexShrink: 0,
+    width: '100%',
+  },
+  dialogTextButton: {
+    alignItems: 'center',
+    height: 40,
+    justifyContent: 'center',
+    width: '100%',
+  },
+  dialogTextButtonText: {
+    color: '#FFF3C2',
+    fontSize: 14,
+    fontWeight: '900',
+    textTransform: 'uppercase',
+  },
+  declineButton: {
+    backgroundColor: '#3A0A05',
+    borderColor: '#FFB000',
+  },
+  declineButtonText: {
+    color: '#FFF3C2',
+  },
   jabButtonOverlay: {
     position: 'absolute',
     right: gameCardBorderWidth + gameCardPadding,
@@ -3932,6 +4386,10 @@ const lobbyStyles = StyleSheet.create({
   },
   removeConfirmButton: {
     backgroundColor: '#B61C14',
+  },
+  // Dark text on the red button is too low contrast to read comfortably.
+  removeConfirmText: {
+    color: '#FFF3C2',
   },
   refreshButton: {
     alignItems: 'center',

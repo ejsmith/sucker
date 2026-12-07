@@ -100,6 +100,37 @@ test('taunt retries reuse exact payloads and reject a changed taunt while pendin
   assert.equal(changedRetry.hasPayloadConflict, true);
 });
 
+test('a pending decline is not reused for Decline & Block', () => {
+  const first = createOrReuseActionRequest(
+    [],
+    'alice',
+    { gameId: 'game-1', type: 'cancel_game' },
+    now,
+    () => 'request-1',
+    maxAgeMs,
+  );
+  const exactRetry = createOrReuseActionRequest(
+    first.pending,
+    'alice',
+    { gameId: 'game-1', type: 'cancel_game' },
+    now + 1_000,
+    () => 'request-2',
+    maxAgeMs,
+  );
+  const withBlock = createOrReuseActionRequest(
+    first.pending,
+    'alice',
+    { blockOpponent: true, gameId: 'game-1', type: 'cancel_game' },
+    now + 2_000,
+    () => 'request-3',
+    maxAgeMs,
+  );
+
+  assert.equal(exactRetry.hasPayloadConflict, false);
+  assert.equal(withBlock.request.requestId, 'request-1');
+  assert.equal(withBlock.hasPayloadConflict, true);
+});
+
 test('score retries keep the original request but flag changed held dice as a conflict', () => {
   const first = createOrReuseActionRequest(
     [],

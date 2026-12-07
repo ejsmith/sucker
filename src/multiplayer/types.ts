@@ -10,6 +10,8 @@ export type RemoteGameRow = {
   created_at: string;
   created_by: string;
   current_player_id: string | null;
+  // Began as an invite link or code. Missing on rows cached before it existed.
+  from_invite?: boolean;
   // Finished, but this viewer has not seen the final result yet. Undefined on
   // rows loaded outside the game list.
   has_unseen_result?: boolean;
@@ -77,6 +79,11 @@ export type MultiplayerAction =
   | {
       type: 'remove_game';
       gameId: string;
+    }
+  | {
+      type: 'cancel_game';
+      gameId: string;
+      blockOpponent?: boolean;
     }
   | {
       type: 'rematch_game';
