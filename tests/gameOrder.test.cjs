@@ -54,7 +54,7 @@ test('only other active games on my turn are offered', () => {
   );
 });
 
-test('the games list puts my longest waits first, then theirs', () => {
+test('the games list puts my longest waits first, then their most recent turns', () => {
   const games = [
     game('their-new', { current_player_id: 'opponent', turn_started_at: '2026-12-03T11:00:00Z' }),
     game('mine-new', { turn_started_at: '2026-12-03T11:00:00Z' }),
@@ -74,7 +74,7 @@ test('the games list puts my longest waits first, then theirs', () => {
 
   assert.deepEqual(
     sortActiveGames(games, 'me').map(({ id }) => id),
-    ['mine-old', 'result', 'mine-new', 'their-old', 'their-new'],
+    ['mine-old', 'result', 'mine-new', 'their-new', 'their-old'],
   );
 });
 
