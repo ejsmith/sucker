@@ -260,6 +260,7 @@ export function MultiplayerLobby({
   const pendingAvatarSource = useRef<AvatarSource | null>(null);
   const completedGameStatsBackHandler = useRef<(() => void) | null>(null);
   const refreshGamesInFlight = useRef<Promise<boolean> | null>(null);
+  const latestGamesRefresh = useRef(0);
   const realtimeRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const profileId = profile?.id ?? session?.user.id ?? null;
   const [hasComputerSave, setHasComputerSave] = useState(false);
@@ -437,10 +438,16 @@ export function MultiplayerLobby({
       }
 
       const loadGamesAndRecord = async () => {
+        const request = ++latestGamesRefresh.current;
         const [gamesResult, recordResult] = await Promise.allSettled([
           onRefreshGames(profileId),
           getAllTimeOpponentRecord(),
         ]);
+        // A newer refresh started meanwhile; let it set the badge, record, and
+        // any error.
+        if (request !== latestGamesRefresh.current) {
+          return;
+        }
         if (gamesResult.status === 'rejected') {
           throw gamesResult.reason;
         }
