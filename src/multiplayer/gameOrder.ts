@@ -15,7 +15,8 @@ export function getWaitStartedAt(game: Omit<WaitingGame, 'id' | 'current_player_
 }
 
 // Games waiting on this player, including results they have not seen, come
-// first. Within each group, the longest wait comes first.
+// first, longest wait first. Games waiting on the opponent follow, most recent
+// first, so stale games sink instead of crowding the top of that group.
 export function sortActiveGames<Game extends WaitingGame>(games: Game[], profileId: string): Game[] {
   return [...games].sort((left, right) => {
     const leftTurnRank = left.current_player_id === profileId || left.status === 'complete' ? 0 : 1;
@@ -24,7 +25,11 @@ export function sortActiveGames<Game extends WaitingGame>(games: Game[], profile
       return leftTurnRank - rightTurnRank;
     }
 
-    return getWaitStartedTime(left) - getWaitStartedTime(right);
+    if (leftTurnRank === 0) {
+      return getWaitStartedTime(left) - getWaitStartedTime(right);
+    }
+
+    return getRecentTime(right) - getRecentTime(left);
   });
 }
 
@@ -48,4 +53,9 @@ export function getNextTurnGames<Game extends WaitingGame>(
 function getWaitStartedTime(game: WaitingGame) {
   const time = new Date(getWaitStartedAt(game)).getTime();
   return Number.isNaN(time) ? Number.POSITIVE_INFINITY : time;
+}
+
+function getRecentTime(game: WaitingGame) {
+  const time = new Date(getWaitStartedAt(game)).getTime();
+  return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
 }
