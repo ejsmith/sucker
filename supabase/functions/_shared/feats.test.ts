@@ -735,6 +735,62 @@ Deno.test('Wire to Wire needs the lead after every turn from your first one', ()
   assertEquals(caught.includes('wire_to_wire'), false);
 });
 
+Deno.test('Wrong Box catches a Sucker played elsewhere while the Sucker box is empty', () => {
+  const sucker = [4, 4, 4, 4, 4];
+  const wrongBox = (actions: SuckerStatAction[], playerId = 'player') =>
+    featsFor(playerId, actions).includes('wrong_box');
+
+  assertEquals(wrongBox([roll('player', sucker), scored('player', 'fours', 20)]), true);
+  assertEquals(wrongBox([roll('player', sucker), scratched('player', 'ones')]), true, 'Sucker Deal');
+  assertEquals(
+    wrongBox([
+      roll('player', sucker),
+      scored('player', 'sucker', 50),
+      roll('player', sucker),
+      scored('player', 'fours'),
+    ]),
+    false,
+    'after a 50',
+  );
+  assertEquals(
+    wrongBox([scratched('player', 'sucker'), roll('player', sucker), scored('player', 'fours')]),
+    false,
+    'after dealing the Sucker box away',
+  );
+  assertEquals(wrongBox([roll('player', sucker), scored('player', 'sucker', 50)]), false, 'in the Sucker box');
+  assertEquals(
+    wrongBox([roll('player', sucker), scratched('player', 'sucker'), scratched('player', 'ones')]),
+    false,
+    'a later Sucker Deal before rolling',
+  );
+  assertEquals(
+    wrongBox([roll('player', sucker), roll('player', [4, 4, 4, 4, 1]), scored('player', 'fours', 16)]),
+    false,
+    'rolled away',
+  );
+  assertEquals(wrongBox([roll('opponent', sucker), scored('opponent', 'fours', 20)]), false, "opponent's");
+  assertEquals(
+    wrongBox([
+      roll('player', sucker),
+      scored('player', 'sucker', 50),
+      punch('opponent', { landed: true }),
+      roll('player', sucker),
+      scored('player', 'fours', 20),
+    ]),
+    true,
+    'after the 50 was punched away',
+  );
+  assertEquals(instantFeatKeys.has('wrong_box'), true);
+  assertEquals(
+    buildInstantPlayerFeats({
+      actions: [roll('player', sucker), scored('player', 'fours', 20)],
+      opponentId: 'opponent',
+      playerId: 'player',
+    }).includes('wrong_box'),
+    true,
+  );
+});
+
 Deno.test('punched replays that score more backfire on the puncher', () => {
   const backfire = [
     scored('opponent', 'chance', 12),

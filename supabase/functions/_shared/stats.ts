@@ -134,13 +134,7 @@ export function calculateSuckerActionStats(actions: SuckerStatAction[], playerId
           if (actionPayloadValue(action.payload, 'landed') !== false) {
             stats.sucker_punches_landed += 1;
           }
-          const tokenCost = actionPayloadValue(action.payload, 'tokenCost');
-          stats.sucker_tokens_spent +=
-            tokenCost === 1 || tokenCost === 2 || tokenCost === 3
-              ? tokenCost
-              : actionPayloadValue(action.payload, 'isCounterPunch') === true
-                ? suckerTokenCosts.counterPunch
-                : suckerTokenCosts.suckerPunch;
+          stats.sucker_tokens_spent += punchTokenCost(action.payload);
           break;
         }
         default:
@@ -283,6 +277,16 @@ function actionPayloadBoolean(payload: unknown, key: string) {
 function actionPayloadHasSuckerDice(payload: unknown) {
   const dice = actionPayloadValue(payload, 'dice');
   return Array.isArray(dice) && dice.length === 5 && dice.every((die) => die === dice[0]);
+}
+
+// What a punch cost, as recorded on it. Punches from before costs were kept
+// fall back to the list price.
+export function punchTokenCost(payload: unknown) {
+  const tokenCost = actionPayloadValue(payload, 'tokenCost');
+  if (tokenCost === 1 || tokenCost === 2 || tokenCost === 3) return tokenCost;
+  return actionPayloadValue(payload, 'isCounterPunch') === true
+    ? suckerTokenCosts.counterPunch
+    : suckerTokenCosts.suckerPunch;
 }
 
 function actionPayloadValue(payload: unknown, key: string) {
