@@ -543,6 +543,10 @@ async function sendActionNotifications(admin: DbClient, actorId: string, action:
   if (!game || !profileIds?.length) {
     return;
   }
+  // A last word has one recipient, who may have blocked its sender.
+  if (action.type === 'parting_shot' && (await hasBlocked(admin, profileIds[0], actorId))) {
+    return;
+  }
 
   await sendGameNotifications(admin, game.id, profileIds, action.type, async () => {
     const latestTurn = game.last_turn_id
@@ -2069,7 +2073,9 @@ async function sendPartingShot(
     });
   }
   await insertAction(admin, gameId, actorId, 'parting_shot', { lineId }, mutationState.plan);
-  return { game: updatedGame, notificationProfileIds: isBlocked ? [] : [recipientId] };
+  // The sender sees this response, so it can't show the block; the push is
+  // dropped when it is sent.
+  return { game: updatedGame, notificationProfileIds: [recipientId] };
 }
 
 // Inactivity forfeits run hourly from pg_cron through pg_net. The request

@@ -2452,7 +2452,9 @@ Deno.test('a blocked player keeps their last word but cannot bring the game back
   assertNoError((await alice.client.from('player_blocks').insert({ blocked_id: bob.id, blocker_id: alice.id })).error);
 
   for (const gameId of [seen, fresh, expired]) {
-    await invokeGameAction(bob, { gameId, lineId: 'recount', type: 'parting_shot' });
+    const sent = await invokeGameAction(bob, { gameId, lineId: 'recount', type: 'parting_shot' });
+    // Nothing in the response tells Bob he is blocked.
+    assertEquals(sent.notificationProfileIds, [alice.id]);
     assertEquals((await loadGameRow(gameId)).state.partingShots?.length, 1);
   }
   // Only the result that was still waiting for Alice is in her list.

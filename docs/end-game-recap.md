@@ -89,15 +89,16 @@ forfeits keep the plain Game Over panel.
   scores or game feats, so its Game Over panel shows no recap and it takes no
   parting shots. Both kinds of forfeit still open as a Game Recap page later.
 - **No time limit.** A player can speak any time: from the game while it is in
-  their list, or later from Completed Games. A shot always puts the game back
-  in the recipient's list, however old the game: unseen results last 7 days
+  their list, or later from Completed Games. Unless the recipient blocked the
+  sender, a shot puts the game back in their list, however old the game: unseen results last 7 days
   from the game's latest change, and the shot is one.
 - Each line clears the recipient's `result_seen_at`, so the game returns to
   their list, and sends them a push. A recipient who hid the game still gets
   the push but can't open the game from it.
 - **Blocked players can't reach back.** A shot from someone the recipient
   blocked is kept and shows in the recap, but it sends no push and never brings
-  the game back to the recipient's list. The sender isn't told.
+  the game back to the recipient's list. A result still waiting there stays.
+  The sender isn't told.
 
 ## Recap
 
