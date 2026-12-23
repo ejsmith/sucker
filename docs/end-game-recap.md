@@ -95,6 +95,9 @@ forfeits keep the plain Game Over panel.
 - Each line clears the recipient's `result_seen_at`, so the game returns to
   their list, and sends them a push. A recipient who hid the game still gets
   the push but can't open the game from it.
+- **Blocked players can't reach back.** A shot from someone the recipient
+  blocked is kept and shows in the recap, but it sends no push and never brings
+  the game back to the recipient's list. The sender isn't told.
 
 ## Recap
 

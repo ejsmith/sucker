@@ -1597,6 +1597,17 @@ async function assertPlayersCanStartGame(admin: DbClient, actorId: string, oppon
   throw new Error('This player is not accepting games from you.');
 }
 
+async function hasBlocked(admin: DbClient, blockerId: string, blockedId: string) {
+  const { data, error } = await admin
+    .from('player_blocks')
+    .select('blocker_id')
+    .eq('blocker_id', blockerId)
+    .eq('blocked_id', blockedId)
+    .maybeSingle();
+  if (error) throw error;
+  return data !== null;
+}
+
 async function nudgeTurn(admin: DbClient, actorId: string, gameId: string, mutationState: ActionMutationState) {
   const game = await loadGameForActor(admin, gameId, actorId);
   if (game.status === 'inviting' || game.status === 'complete' || !game.current_player_id) {
@@ -2007,6 +2018,9 @@ async function replyToRageQuit(
   return { game: updatedGame, notificationProfileIds: [rageQuit.playerId] };
 }
 
+// How long an unseen result stays in the games list (get_unseen_game_results).
+const unseenResultMs = 7 * 24 * 60 * 60 * 1000;
+
 async function sendPartingShot(
   admin: DbClient,
   actorId: string,
@@ -2041,14 +2055,21 @@ async function sendPartingShot(
     },
   });
   // The recipient has not seen this yet, so the game goes back into their list.
-  mutationState.plan!.writes.push({
-    table: 'game_players',
-    operation: 'update',
-    data: { result_seen_at: null },
-    match: { game_id: gameId, player_id: recipientId },
-  });
+  // Someone they blocked can't bring it back: a result they saw stays seen, and
+  // one that already left the list unseen counts as seen, since this line
+  // restarts its 7 days. The line still shows in the recap.
+  const isBlocked = await hasBlocked(admin, recipientId, actorId);
+  const leftList = Date.now() - new Date(game.updated_at).getTime() >= unseenResultMs;
+  if (!isBlocked || leftList) {
+    mutationState.plan!.writes.push({
+      table: 'game_players',
+      operation: 'update',
+      data: { result_seen_at: isBlocked ? new Date().toISOString() : null },
+      match: { game_id: gameId, player_id: recipientId },
+    });
+  }
   await insertAction(admin, gameId, actorId, 'parting_shot', { lineId }, mutationState.plan);
-  return { game: updatedGame, notificationProfileIds: [recipientId] };
+  return { game: updatedGame, notificationProfileIds: isBlocked ? [] : [recipientId] };
 }
 
 // Inactivity forfeits run hourly from pg_cron through pg_net. The request

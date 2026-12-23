@@ -2012,18 +2012,11 @@ Deno.test('Wrong Box is awarded on the move, and its backfill migration agrees',
 
   // The migration's backfill reads only turn rows; it must reach the same answer.
   assertNoError((await admin.from('player_feats').delete().eq('game_id', gameId).eq('feat_key', 'wrong_box')).error);
-  const database = new PostgresClient(
-    Deno.env.get('SUCKER_TEST_DB_URL') ??
-      `postgresql://postgres:postgres@127.0.0.1:${Deno.env.get('SUPABASE_DB_PORT') ?? '54322'}/postgres`,
-  );
-  await database.connect();
-  try {
+  await runSql(async (database) => {
     await database.queryArray(
       await Deno.readTextFile(new URL('../migrations/20261207130000_add_wrong_box_defeat.sql', import.meta.url)),
     );
-  } finally {
-    await database.end();
-  }
+  });
   assertEquals(JSON.stringify(await wrongBoxPlayers()), JSON.stringify([alice.id]));
 });
 
@@ -2419,6 +2412,56 @@ Deno.test('parting shots allow one last word each, and finished games open to ev
     const rejected = await invokeGameAction(alice, { gameId, lineId: 'scoreboard', type: 'parting_shot' }, 400);
     assertEquals(rejected.error, error);
   }
+});
+
+Deno.test('a blocked player keeps their last word but cannot bring the game back', async () => {
+  const [alice, bob] = await createUsers('blocked-last-word', ['Alice', 'Bob']);
+  // Alice wins each game by 3, then blocks Bob.
+  const finishGame = async () => {
+    const created = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
+    const state: GameState = {
+      ...created.state,
+      players: created.state.players.map((player) => ({
+        ...player,
+        scorecard: Object.fromEntries(
+          scoreCategories.map((category) => [
+            category,
+            category === 'chance' ? null : category === 'ones' && player.id === alice.id ? 3 : 0,
+          ]),
+        ) as GameState['players'][number]['scorecard'],
+      })),
+    };
+    assertNoError((await admin.from('games').update({ state }).eq('id', created.id)).error);
+    await scratchAndPass(created.id, alice, bob, 'chance');
+    assertEquals((await scratchAndPass(created.id, bob, alice, 'chance')).status, 'complete');
+    return created.id;
+  };
+  const seen = await finishGame();
+  const fresh = await finishGame();
+  const expired = await finishGame();
+  await markResultSeen(alice, seen, (await loadGameRow(seen)).updated_at);
+  // Alice never opened this one, and it left her list 7 days after it ended.
+  await runSql(async (database) => {
+    // Without this, a trigger resets updated_at.
+    await database.queryArray('set session_replication_role = replica');
+    await database.queryArray("update public.games set updated_at = now() - interval '8 days' where id = $1", [
+      expired,
+    ]);
+  });
+  assertEquals((await loadUnseenResults(alice)).includes(expired), false);
+  assertNoError((await alice.client.from('player_blocks').insert({ blocked_id: bob.id, blocker_id: alice.id })).error);
+
+  for (const gameId of [seen, fresh, expired]) {
+    await invokeGameAction(bob, { gameId, lineId: 'recount', type: 'parting_shot' });
+    assertEquals((await loadGameRow(gameId)).state.partingShots?.length, 1);
+  }
+  // Only the result that was still waiting for Alice is in her list.
+  assertEquals(JSON.stringify(await loadUnseenResults(alice)), JSON.stringify([fresh]));
+
+  // The block works one way: Alice's last word still reaches Bob.
+  await markResultSeen(bob, seen, (await loadGameRow(seen)).updated_at);
+  await invokeGameAction(alice, { gameId: seen, lineId: 'scoreboard', type: 'parting_shot' });
+  assertEquals((await loadUnseenResults(bob)).includes(seen), true);
 });
 
 Deno.test("Sucker Spree counts Sucker turns in a row across all of a player's games", async () => {
@@ -3267,6 +3310,20 @@ async function fetchJsonWithRetry(url: string, init: RequestInit, expectedStatus
 async function loadTurn(turnId: string | null): Promise<TurnRow> {
   assertString(turnId);
   return selectSingle(admin.from('turns').select('*').eq('id', turnId).single());
+}
+
+// For what the API can't do: running a migration, or backdating updated_at.
+async function runSql(run: (database: PostgresClient) => Promise<void>) {
+  const database = new PostgresClient(
+    Deno.env.get('SUCKER_TEST_DB_URL') ??
+      `postgresql://postgres:postgres@127.0.0.1:${Deno.env.get('SUPABASE_DB_PORT') ?? '54322'}/postgres`,
+  );
+  await database.connect();
+  try {
+    await run(database);
+  } finally {
+    await database.end();
+  }
 }
 
 async function markResultSeen(user: TestUser, gameId: string, seenUpdatedAt: string) {
