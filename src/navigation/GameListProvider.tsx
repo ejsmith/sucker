@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { clearCachedGameList, loadCachedGameList, saveCachedGameList } from '../multiplayer/gameListCache';
+import { mergeGame, restoreSavedGames } from '../multiplayer/gameListMerge';
 import { listMyGames } from '../multiplayer/games';
 import { supabase } from '../multiplayer/supabase';
 import type { RemoteGameRow } from '../multiplayer/types';
@@ -27,14 +28,15 @@ export function GameListProvider({ children }: { children: ReactNode }) {
     profileId: null,
   });
   const [localPlayerProfile, setLocalPlayerProfile] = useState<LocalPlayerProfile | null>(null);
-  const hasChangedGameList = useRef(false);
+  // Set once the whole list is replaced; the saved copy is then out of date.
+  const hasReplacedGameList = useRef(false);
   const [cacheHydrated, setCacheHydrated] = useState(false);
   const sessionProfileId = useRef<string | null | undefined>(undefined);
   const sessionGeneration = useRef(0);
   const latestRefresh = useRef(0);
 
   const setGames = useCallback((profileId: string | null, games: RemoteGameRow[]) => {
-    hasChangedGameList.current = true;
+    hasReplacedGameList.current = true;
     setGameList({ games: profileId ? games : [], profileId });
   }, []);
 
@@ -76,7 +78,6 @@ export function GameListProvider({ children }: { children: ReactNode }) {
   }, [setGames]);
 
   const rememberGame = useCallback((profileId: string, game: RemoteGameRow) => {
-    hasChangedGameList.current = true;
     setGameList((cache) => ({
       games: mergeGame(cache.profileId === profileId ? cache.games : [], game),
       profileId,
@@ -87,8 +88,8 @@ export function GameListProvider({ children }: { children: ReactNode }) {
     let active = true;
     void loadCachedGameList()
       .then((cached) => {
-        if (active && cached && !hasChangedGameList.current) {
-          setGameList(cached);
+        if (active && cached && !hasReplacedGameList.current) {
+          setGameList((current) => restoreSavedGames(current, cached));
         }
       })
       .catch((error: unknown) => console.warn('Unable to restore cached games', error))
@@ -129,15 +130,4 @@ export function useGameList() {
   const value = useContext(GameListContext);
   if (!value) throw new Error('useGameList must be used inside GameListProvider.');
   return value;
-}
-
-function mergeGame(games: RemoteGameRow[], game: RemoteGameRow) {
-  const nextGames = games.some((current) => current.id === game.id)
-    ? games.map((current) =>
-        current.id === game.id
-          ? { ...game, has_unseen_result: game.has_unseen_result ?? current.has_unseen_result }
-          : current,
-      )
-    : [game, ...games];
-  return nextGames.sort((left, right) => Date.parse(right.updated_at) - Date.parse(left.updated_at));
 }

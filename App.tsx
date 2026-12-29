@@ -53,6 +53,7 @@ import type { DieValue, GameState, ScoreCategory, SuckerPunchOutcome } from './s
 import { getComputerStats, recordComputerGameResult } from './src/multiplayer/computerStats';
 import type { ComputerSession } from './src/game/computerSession';
 import { createGameRefresh, startRecoveryRefresh } from './src/multiplayer/gameRefresh';
+import { getStoredSessionSnapshot } from './src/multiplayer/auth';
 import { isTemporarySessionError, sessionConnectionMessage } from './src/multiplayer/sessionRecovery';
 import { createComputerGame } from './src/game/createComputerGame';
 import { latestRecoveredGameAction } from './src/multiplayer/actionRecovery';
@@ -518,16 +519,21 @@ export function RemoteGameScreen({
   const isAppActive = useAppActivity();
   // Open straight onto the lobby's copy of the game while the fresh one loads.
   // Input stays off until a server copy replaces it.
-  const [cachedGame] = useState<RemoteGameRow | null>(() =>
-    gamesProfileId ? (games.find((game) => game.id === gameId) ?? null) : null,
-  );
+  // Opening straight into a game reads the lobby's list from the device after
+  // this mounts, so look the copy up on each render.
   const [error, setError] = useState<string | null>(null);
-  const [profileId, setProfileId] = useState<string | null>(() => (cachedGame ? gamesProfileId : null));
-  const [remoteGame, setRemoteGame] = useState<RemoteGameRow | null>(cachedGame);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [profileId, setProfileId] = useState<string | null>(() =>
+    games.some((game) => game.id === gameId) ? gamesProfileId : null,
+  );
+  const [serverGame, setRemoteGame] = useState<RemoteGameRow | null>(null);
+  const cachedGame =
+    profileId && gamesProfileId === profileId ? (games.find((game) => game.id === gameId) ?? null) : null;
+  const remoteGame = serverGame ?? cachedGame;
   // Set when this game was declined or cancelled while open.
   const [removedGameId, setRemovedGameId] = useState<string | null>(null);
   const isGameRemoved = removedGameId === gameId;
-  const isShowingCachedGame = remoteGame !== null && remoteGame === cachedGame;
+  const isShowingCachedGame = serverGame === null && cachedGame !== null;
   const [remoteTaunt, setRemoteTaunt] = useState<RemoteTaunt | null>(null);
   const [remoteTauntOpportunity, setRemoteTauntOpportunity] = useState<RemoteTauntOpportunity | null>(null);
   const [tauntOpportunityRefreshKey, setTauntOpportunityRefreshKey] = useState(0);
@@ -634,6 +640,7 @@ export function RemoteGameScreen({
       () => getGame(gameId),
       (nextGame) => {
         hasGameSnapshot = true;
+        setRemovedGameId(null);
         setRemoteGame(nextGame);
         if (profileIdRef.current) onGameChange(profileIdRef.current, nextGame);
       },
@@ -645,7 +652,6 @@ export function RemoteGameScreen({
       if (retryTimer !== null) clearTimeout(retryTimer);
       retryTimer = null;
       isLoading = true;
-      setError(null);
       await runWithCleanup(
         () => attemptLoad().catch(handleLoadError),
         () => {
@@ -666,6 +672,7 @@ export function RemoteGameScreen({
       setProfileId(signedInProfileId);
       const [, latestTaunt] = await Promise.all([refresh.refresh(), getLatestRemoteTaunt(gameId, signedInProfileId)]);
       if (isMounted) {
+        setLoadError(null);
         setRemoteTaunt(latestTaunt);
       }
     }
@@ -675,28 +682,43 @@ export function RemoteGameScreen({
       void reportError(loadError, { Operation: 'Load remote game' });
       if (isMounted && (!hasGameSnapshot || !profileIdRef.current)) {
         const isTemporary = isTemporarySessionError(loadError);
-        setError(
+        const canStillRecover = isTemporary && retryCount < 2;
+        if (canStillRecover) {
+          retryCount += 1;
+          retryTimer = setTimeout(() => void loadRemoteGame(), retryCount * 1000);
+        } else if (isTemporary) {
+          // Keep trying quietly. Returning to the app starts a new load, so
+          // there is no need to retry in the background.
+          retryTimer = setTimeout(() => {
+            if (wasAppActive.current) void loadRemoteGame();
+          }, 5000);
+        }
+        setLoadError(
           isTemporary
             ? sessionConnectionMessage
             : loadError instanceof Error
               ? loadError.message
               : 'Unable to load game.',
         );
-        if (isTemporary && retryCount < 2) {
-          retryCount += 1;
-          retryTimer = setTimeout(() => void loadRemoteGame(), retryCount * 1000);
-        } else {
-          // Out of automatic retries: swap the locked cached board for the
-          // loading screen, which offers Retry.
-          setRemoteGame((current) => (current === cachedGame ? null : current));
-        }
       }
     }
 
     retryRemoteLoadRef.current = () => {
       retryCount = 0;
+      setError(null);
+      setLoadError(null);
       void loadRemoteGame();
     };
+    // Who is signed in is known on the device before the server can confirm
+    // it, which is enough to show their saved copy of the game.
+    void getStoredSessionSnapshot().then(
+      (session) => {
+        if (!isMounted || !session || profileIdRef.current) return;
+        profileIdRef.current = session.user.id;
+        setProfileId(session.user.id);
+      },
+      (sessionError: unknown) => console.warn('Unable to read the saved session', sessionError),
+    );
     void loadRemoteGame();
     const unsubscribe = subscribeToGame(
       gameId,
@@ -704,6 +726,7 @@ export function RemoteGameScreen({
         if (isMounted) {
           hasGameSnapshot = true;
           refresh.invalidate();
+          setRemovedGameId(null);
           setRemoteGame(nextGame);
           if (profileIdRef.current) {
             onGameChange(profileIdRef.current, nextGame);
@@ -766,7 +789,7 @@ export function RemoteGameScreen({
       unsubscribe();
       unsubscribeTaunts();
     };
-  }, [cachedGame, gameId, onGameChange]);
+  }, [gameId, onGameChange]);
 
   const pendingGameAction = pendingActions.find(
     (request) => request.actorId === profileId && 'gameId' in request && request.gameId === gameId,
@@ -907,7 +930,8 @@ export function RemoteGameScreen({
   }, [gameId, isAppActive, isGameRemoved, profileId]);
 
   useEffect(() => {
-    if (!remoteGame || !profileId || isRealtimeConnected || !isAppActive || isGameRemoved) {
+    // Until the first server copy arrives, the load above does the retrying.
+    if (!serverGame || !profileId || isRealtimeConnected || !isAppActive || isGameRemoved) {
       return;
     }
 
@@ -927,7 +951,7 @@ export function RemoteGameScreen({
     }, 2500);
 
     return () => clearInterval(interval);
-  }, [gameId, isAppActive, isGameRemoved, isRealtimeConnected, onGameChange, profileId, remoteGame]);
+  }, [gameId, isAppActive, isGameRemoved, isRealtimeConnected, onGameChange, profileId, serverGame]);
 
   useEffect(() => {
     if (!profileId || !isAppActive || !isNextTurnPromptReady) {
@@ -1138,7 +1162,7 @@ export function RemoteGameScreen({
     const wasActive = wasAppActive.current;
     wasAppActive.current = isAppActive;
 
-    if (isAppActive && !wasActive && (!remoteGame || !profileId)) {
+    if (isAppActive && !wasActive && (!remoteGame || !profileId || isShowingCachedGame)) {
       retryRemoteLoadRef.current?.();
       return;
     }
@@ -1155,6 +1179,7 @@ export function RemoteGameScreen({
         }
 
         setError(null);
+        setRemovedGameId(null);
         refreshRemoteGameRef.current?.invalidate();
         setRemoteGame(nextGame);
         setRemoteTaunt(latestTaunt);
@@ -1176,7 +1201,7 @@ export function RemoteGameScreen({
     return () => {
       isCurrent = false;
     };
-  }, [gameId, isAppActive, onGameChange, profileId, remoteGame, syncRemoteBadgeCount]);
+  }, [gameId, isAppActive, isShowingCachedGame, onGameChange, profileId, remoteGame, syncRemoteBadgeCount]);
 
   // A rematch where the opponent goes first offers your other turns while you wait.
   useEffect(() => {
@@ -1198,6 +1223,7 @@ export function RemoteGameScreen({
   // An open invite has only its creator until a friend accepts. The board needs
   // both players, so wait here; realtime swaps in the board once they join.
   const isWaitingForFriend = Boolean(remoteGame && remoteGame.state.players.length < 2);
+  const loadMessage = (serverGame && profileId ? null : loadError) ?? error;
   if (isGameRemoved || !remoteGame || !profileId || isWaitingForFriend) {
     const loadingStage = (
       <View
@@ -1218,17 +1244,17 @@ export function RemoteGameScreen({
             {"This game was declined or cancelled before it got going, so it doesn't count."}
           </Text>
         )}
-        {!isGameRemoved && isWaitingForFriend && !error && (
+        {!isGameRemoved && isWaitingForFriend && !loadMessage && (
           <Text maxFontSizeMultiplier={gameMaxFontSizeMultiplier} style={styles.remoteMessage}>
             The game starts when your friend accepts the invite.
           </Text>
         )}
-        {error && (
+        {loadMessage && !isGameRemoved && (
           <Text maxFontSizeMultiplier={gameMaxFontSizeMultiplier} style={styles.remoteMessage}>
-            {error}
+            {loadMessage}
           </Text>
         )}
-        {error && !isGameRemoved && (
+        {loadMessage && !isGameRemoved && (
           <Pressable
             accessibilityLabel="Retry loading game"
             accessibilityRole="button"
@@ -1326,7 +1352,8 @@ export function RemoteGameScreen({
       onOpenNextTurnGame={openNextTurnGame}
       onRemoteResultSeen={markResultSeen}
       onStartGameAgainst={startGameAgainst}
-      remoteError={error}
+      onRetryRemoteLoad={isShowingCachedGame && loadError ? () => retryRemoteLoadRef.current?.() : undefined}
+      remoteError={loadMessage}
       remoteGame={remoteGame.state}
       remoteHandlers={handlers}
       remoteLastTurn={remoteLastTurn}
@@ -1392,6 +1419,7 @@ export function LocalGameScreen({
   onOpenNextTurnGame,
   onRemoteResultSeen,
   onStartGameAgainst,
+  onRetryRemoteLoad,
   remoteError,
   remoteGame,
   remoteHandlers,
@@ -1419,6 +1447,7 @@ export function LocalGameScreen({
   onOpenNextTurnGame?: (gameId: string) => void;
   onRemoteResultSeen?: () => void;
   onStartGameAgainst?: (profileId: string) => Promise<void>;
+  onRetryRemoteLoad?: () => void;
   remoteError?: string | null;
   remoteGame?: ReturnType<typeof createGame>;
   remoteHandlers?: RemoteActionHandlers;
@@ -4762,15 +4791,36 @@ export function LocalGameScreen({
           )}
           {remoteError && (
             <View
-              pointerEvents="none"
+              pointerEvents="box-none"
               style={[styles.remoteErrorNoticeOverlay, gameLayout.styles.remoteErrorNoticeOverlay]}
             >
               <Text
                 maxFontSizeMultiplier={1.2}
+                pointerEvents="none"
                 style={[styles.remoteErrorNoticeText, gameLayout.styles.remoteErrorNoticeText]}
               >
                 {remoteError}
               </Text>
+              {onRetryRemoteLoad && (
+                <Pressable
+                  accessibilityLabel="Retry loading game"
+                  accessibilityRole="button"
+                  hitSlop={gameLayout.unit(8)}
+                  onPress={onRetryRemoteLoad}
+                  style={({ pressed }) => [
+                    styles.remoteErrorRetryButton,
+                    gameLayout.styles.remoteErrorRetryButton,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text
+                    maxFontSizeMultiplier={1.2}
+                    style={[styles.remoteErrorRetryText, gameLayout.styles.remoteErrorRetryText]}
+                  >
+                    Retry
+                  </Text>
+                </Pressable>
+              )}
             </View>
           )}
           {nextTurnsVisible && (
@@ -7454,6 +7504,23 @@ const styles = StyleSheet.create({
     right: 10,
     top: 116,
     zIndex: 88,
+  },
+  remoteErrorRetryButton: {
+    alignItems: 'center',
+    backgroundColor: '#FFD329',
+    borderColor: '#210505',
+    borderRadius: 8,
+    borderWidth: 2,
+    height: 34,
+    justifyContent: 'center',
+    marginTop: 4,
+    minWidth: 88,
+  },
+  remoteErrorRetryText: {
+    color: '#210505',
+    fontSize: 14,
+    fontFamily: gameFontBlack,
+    fontWeight: '900',
   },
   remoteErrorNoticeText: {
     backgroundColor: '#210505',

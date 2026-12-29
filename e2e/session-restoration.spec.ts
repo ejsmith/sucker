@@ -433,6 +433,95 @@ for (const failure of ['offline', 'server', 'rate-limited'] as const) {
   });
 }
 
+test("opening straight into a game shows its saved copy, but never another account's", async ({ page }) => {
+  const fixture = await setup(page);
+  const gameId = fixture.games[0].id;
+  await page.goto('/');
+  await expect(page.getByTestId(/^game-card-/)).toHaveCount(2);
+  let blocked = true;
+  await page.route('**/rest/v1/games?*', (route) => (blocked ? route.abort('internetdisconnected') : route.fallback()));
+  await page.goto(`/game/${gameId}`);
+  await expect(page.getByTestId('roll-button')).toBeDisabled();
+  await expect(page.getByTestId('remote-loading-screen')).toHaveCount(0);
+  blocked = false;
+  await expect(page.getByTestId('roll-button')).toBeEnabled({ timeout: 20_000 });
+
+  blocked = true;
+  await page.evaluate(() => {
+    const key = 'sucker.multiplayerGameList.v1';
+    const list = JSON.parse(localStorage.getItem(key)!);
+    if (list.games.length !== 2) throw new Error('The saved list lost a game.');
+    localStorage.setItem(key, JSON.stringify({ ...list, profileId: 'other-account' }));
+  });
+  await page.reload();
+  await expect(page.getByTestId('remote-loading-screen')).toBeVisible();
+  await page.waitForTimeout(1_000);
+  await expect(page.getByTestId('game-screen')).toHaveCount(0);
+});
+
+test('losing the session refresh on resume never reports an open game as removed', async ({ page }, testInfo) => {
+  test.slow();
+  const fixture = await setup(page);
+  const gameId = fixture.games[0].id;
+  const resume = async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page.waitForTimeout(100);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  };
+  const expireSession = () =>
+    page.evaluate((key) => {
+      const session = JSON.parse(localStorage.getItem(key)!);
+      session.expires_at = 1;
+      localStorage.setItem(key, JSON.stringify(session));
+    }, sessionKey);
+  let deleted = false;
+  let signedOutReads = 0;
+  await page.route(`**/rest/v1/games?*id=eq.${gameId}*`, async (route) => {
+    // Row security returns no rows, not an error, to a signed-out read.
+    const headers = route.request().headers();
+    const signedOut = headers.authorization === `Bearer ${headers.apikey}`;
+    if (signedOut) signedOutReads += 1;
+    return signedOut || deleted ? route.fulfill({ json: [] }) : route.fallback();
+  });
+  await page.goto('/');
+  await page.getByTestId(`game-card-${gameId}`).click();
+  await expect(page.getByTestId('roll-button')).toBeEnabled();
+
+  let refreshAttempts = 0;
+  await page.route('**/auth/v1/token?**', (route) => {
+    refreshAttempts += 1;
+    return route.abort('internetdisconnected');
+  });
+  await expireSession();
+  await resume();
+  await expect.poll(() => refreshAttempts, { timeout: 20_000 }).toBeGreaterThan(0);
+  await expect(page.getByText('Unable to refresh game.').or(page.getByText(/Unable to reach Sucker!/))).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(page.getByTestId('remote-game-removed')).toHaveCount(0);
+  await expect(page.getByTestId('game-screen')).toBeVisible();
+  expect(signedOutReads).toBe(0);
+  await page.screenshot({ path: testInfo.outputPath('resume-without-session.png') });
+
+  // A real removal still shows, and clears if the game turns out to exist.
+  await page.unroute('**/auth/v1/token?**');
+  await page.evaluate((key) => {
+    const session = JSON.parse(localStorage.getItem(key)!);
+    session.expires_at = Math.floor(Date.now() / 1000) + 3600;
+    localStorage.setItem(key, JSON.stringify(session));
+  }, sessionKey);
+  deleted = true;
+  await resume();
+  const removed = page.getByTestId('remote-game-removed');
+  await expect(removed).toBeVisible({ timeout: 20_000 });
+  await expect(removed.getByText(/Unable to/)).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('game-removed.png') });
+  deleted = false;
+  await resume();
+  await expect(page.getByTestId('roll-button')).toBeVisible({ timeout: 20_000 });
+  await expect(removed).toHaveCount(0);
+});
+
 test('a move blocked by auth connectivity never asks the player to sign in', async ({ page }) => {
   const fixture = await setup(page);
   await page.goto('/');

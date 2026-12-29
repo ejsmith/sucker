@@ -7,6 +7,7 @@ for (const scenario of [
   'lobby-recovery',
   'load-retry',
   'load-manual',
+  'load-auto',
   'load-foreground',
 ] as const) {
   const initialFails = scenario === 'reconnect';
@@ -178,22 +179,26 @@ for (const scenario of [
         blockLoad = true;
         await page.getByTestId(`game-card-${gameId}`).click();
         if (scenario !== 'load-retry') {
-          // The cached board shows, locked, while the load retries. PostgREST
+          // The cached board stays up, locked, while the load retries. PostgREST
           // retries each read itself, so giving up takes a few cycles.
           await expect(page.getByTestId('roll-button')).toBeDisabled();
           await expect(page.getByRole('button', { name: 'Retry loading game' })).toBeVisible({ timeout: 45_000 });
           await expect(page.getByText('Unable to reach Sucker! services. Please try again.')).toBeVisible();
+          await expect(page.getByTestId('roll-button')).toBeDisabled();
+          await expect(page.getByTestId('remote-loading-screen')).toHaveCount(0);
           await page.screenshot({ path: testInfo.outputPath('interrupted-game-load.png') });
+          // Tap while still offline: the background retry could otherwise
+          // succeed first and remove the button.
+          if (scenario === 'load-manual') await page.getByRole('button', { name: 'Retry loading game' }).click();
           blockLoad = false;
-          if (scenario === 'load-manual') {
-            await page.getByRole('button', { name: 'Retry loading game' }).click();
-          } else {
+          if (scenario === 'load-foreground') {
             await page.evaluate(() => window.dispatchEvent(new Event('blur')));
             await page.waitForTimeout(100);
             await page.evaluate(() => window.dispatchEvent(new Event('focus')));
           }
         }
-        await expect(page.getByTestId('roll-button')).toBeEnabled();
+        await expect(page.getByTestId('roll-button')).toBeEnabled({ timeout: 20_000 });
+        await expect(page.getByRole('button', { name: 'Retry loading game' })).toHaveCount(0);
         await expect(page.getByTestId('remote-loading-screen')).toHaveCount(0);
         expect(loadFailures).toBeGreaterThan(0);
         await page.screenshot({ path: testInfo.outputPath('recovered-game-load.png') });
