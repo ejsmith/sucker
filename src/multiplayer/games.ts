@@ -450,19 +450,6 @@ function getActionReportContext(request: ActionRequest) {
   };
 }
 
-// Realtime retries on its own, so a failing channel reports once per window
-// instead of on every reconnect attempt.
-function reportChannelStatus(channelName: string, status: string, error: Error | undefined) {
-  if (status !== 'CHANNEL_ERROR' && status !== 'TIMED_OUT') return;
-  const channelError =
-    error ?? new Error(status === 'TIMED_OUT' ? 'Realtime subscription timed out' : 'Realtime channel error');
-  void reportError(
-    channelError,
-    { Operation: `Realtime ${channelName} subscription`, RealtimeStatus: status },
-    { throttleMs: 10 * 60_000 },
-  );
-}
-
 function getOrCreatePendingAction(actorId: string, action: MultiplayerAction) {
   return updatePendingActions((actions) => {
     const { hasPayloadConflict, pending, request } = createOrReuseActionRequest(
@@ -778,10 +765,7 @@ export function subscribeToGameTaunts(
         onTaunt(taunt);
       }
     },
-    (status, error) => {
-      reportChannelStatus('taunts', status, error);
-      onStatus?.(status);
-    },
+    onStatus,
   );
 }
 
@@ -799,10 +783,7 @@ export function subscribeToGame(
         onChange(toRemoteGameRow(game));
       }
     },
-    (status, error) => {
-      reportChannelStatus('game', status, error);
-      onStatus?.(status);
-    },
+    onStatus,
   );
 }
 
@@ -816,10 +797,7 @@ export function subscribeToGameListChanges(
     (event) => {
       if (event === 'games_changed') onChange();
     },
-    (status, error) => {
-      reportChannelStatus('game list', status, error);
-      onStatus?.(status);
-    },
+    onStatus,
   );
 }
 
