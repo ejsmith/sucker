@@ -634,6 +634,7 @@ export function RemoteGameScreen({
       () => getGame(gameId),
       (nextGame) => {
         hasGameSnapshot = true;
+        setRemovedGameId(null);
         setRemoteGame(nextGame);
         if (profileIdRef.current) onGameChange(profileIdRef.current, nextGame);
       },
@@ -704,6 +705,7 @@ export function RemoteGameScreen({
         if (isMounted) {
           hasGameSnapshot = true;
           refresh.invalidate();
+          setRemovedGameId(null);
           setRemoteGame(nextGame);
           if (profileIdRef.current) {
             onGameChange(profileIdRef.current, nextGame);
@@ -1155,6 +1157,7 @@ export function RemoteGameScreen({
         }
 
         setError(null);
+        setRemovedGameId(null);
         refreshRemoteGameRef.current?.invalidate();
         setRemoteGame(nextGame);
         setRemoteTaunt(latestTaunt);
@@ -1223,7 +1226,7 @@ export function RemoteGameScreen({
             The game starts when your friend accepts the invite.
           </Text>
         )}
-        {error && (
+        {error && !isGameRemoved && (
           <Text maxFontSizeMultiplier={gameMaxFontSizeMultiplier} style={styles.remoteMessage}>
             {error}
           </Text>
