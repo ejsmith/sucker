@@ -233,6 +233,14 @@ export function createGameLayout(stageWidth: number, stageHeight: number) {
         right: unit(10),
         top: unit(116),
       },
+      remoteErrorRetryButton: {
+        borderRadius: unit(8),
+        borderWidth: stroke(2),
+        height: unit(34),
+        marginTop: unit(4),
+        minWidth: unit(88),
+      },
+      remoteErrorRetryText: { fontSize: unit(14) },
       remoteErrorNoticeText: {
         borderRadius: unit(8),
         borderWidth: stroke(2),

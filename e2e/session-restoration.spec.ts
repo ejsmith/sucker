@@ -433,6 +433,32 @@ for (const failure of ['offline', 'server', 'rate-limited'] as const) {
   });
 }
 
+test("opening straight into a game shows its saved copy, but never another account's", async ({ page }) => {
+  const fixture = await setup(page);
+  const gameId = fixture.games[0].id;
+  await page.goto('/');
+  await expect(page.getByTestId(/^game-card-/)).toHaveCount(2);
+  let blocked = true;
+  await page.route('**/rest/v1/games?*', (route) => (blocked ? route.abort('internetdisconnected') : route.fallback()));
+  await page.goto(`/game/${gameId}`);
+  await expect(page.getByTestId('roll-button')).toBeDisabled();
+  await expect(page.getByTestId('remote-loading-screen')).toHaveCount(0);
+  blocked = false;
+  await expect(page.getByTestId('roll-button')).toBeEnabled({ timeout: 20_000 });
+
+  blocked = true;
+  await page.evaluate(() => {
+    const key = 'sucker.multiplayerGameList.v1';
+    const list = JSON.parse(localStorage.getItem(key)!);
+    if (list.games.length !== 2) throw new Error('The saved list lost a game.');
+    localStorage.setItem(key, JSON.stringify({ ...list, profileId: 'other-account' }));
+  });
+  await page.reload();
+  await expect(page.getByTestId('remote-loading-screen')).toBeVisible();
+  await page.waitForTimeout(1_000);
+  await expect(page.getByTestId('game-screen')).toHaveCount(0);
+});
+
 test('losing the session refresh on resume never reports an open game as removed', async ({ page }, testInfo) => {
   test.slow();
   const fixture = await setup(page);
