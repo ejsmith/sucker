@@ -26,6 +26,20 @@ Deno.test('counterpunch stats count each actual cost and preserve legacy punch c
   assertEquals(stats.sucker_punches_landed, 1);
 });
 
+Deno.test('Mulligan stats count the price paid, and 3 for Mulligans from before it was kept', () => {
+  const stats = calculateSuckerActionStats(
+    [
+      { action_type: 'mulligan', actor_id: 'player' },
+      { action_type: 'mulligan', actor_id: 'player', payload: { turnId: 'turn' } },
+      { action_type: 'mulligan', actor_id: 'player', payload: { tokenCost: 2 } },
+    ],
+    'player',
+  );
+
+  assertEquals(stats.mulligans_used, 3);
+  assertEquals(stats.sucker_tokens_spent, 8);
+});
+
 Deno.test('Sucker Punch stats separate throws from landed punches', () => {
   const stats = calculateSuckerActionStats(
     [

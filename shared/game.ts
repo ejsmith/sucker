@@ -55,6 +55,8 @@ export type TimedOut = {
 export type TurnSpend = {
   extraRolls: number;
   mulligans: number;
+  // What those Mulligans cost, when it may differ from today's price.
+  mulliganTokens?: number;
 };
 
 export type GameState = {
@@ -112,7 +114,7 @@ export const startingSuckerTokens = 10;
 export const extraSuckerBonusPoints = 50;
 export const suckerTokenCosts = {
   extraRoll: 1,
-  mulligan: 3,
+  mulligan: 2,
   suckerPunch: 3,
   counterPunch: 2,
 } as const;
@@ -382,13 +384,17 @@ export function mulliganCurrentTurn(game: GameState): GameState {
   };
 }
 
-export function addTurnSpend(spend: TurnSpend | undefined, item: keyof TurnSpend): TurnSpend {
+export function addTurnSpend(spend: TurnSpend | undefined, item: 'extraRolls' | 'mulligans'): TurnSpend {
   const current = spend ?? { extraRolls: 0, mulligans: 0 };
   return { ...current, [item]: current[item] + 1 };
 }
 
 export function getTurnSpendTokens(spend: TurnSpend | null | undefined): number {
-  return spend ? spend.extraRolls * suckerTokenCosts.extraRoll + spend.mulligans * suckerTokenCosts.mulligan : 0;
+  if (!spend) return 0;
+  return (
+    spend.extraRolls * suckerTokenCosts.extraRoll +
+    (spend.mulliganTokens ?? spend.mulligans * suckerTokenCosts.mulligan)
+  );
 }
 
 // The next turn starts with nothing bought.

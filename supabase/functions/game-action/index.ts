@@ -2350,7 +2350,14 @@ async function mulliganTurn(admin: DbClient, actorId: string, gameId: string, mu
       mutationState.plan,
     ),
     syncGamePlayers(admin, gameId, nextState, false, mutationState.plan),
-    insertAction(admin, gameId, actorId, 'mulligan', turn ? { turnId: turn.id } : {}, mutationState.plan),
+    insertAction(
+      admin,
+      gameId,
+      actorId,
+      'mulligan',
+      { tokenCost: suckerTokenCosts.mulligan, ...(turn ? { turnId: turn.id } : {}) },
+      mutationState.plan,
+    ),
   ]);
 
   return { game: updatedGame };
