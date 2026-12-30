@@ -22,6 +22,8 @@ test('connectivity failures are network noise, not bugs', () => {
     namedError('AuthRetryableFetchError', 'fetch failed'),
     namedError('AbortError', 'The operation was aborted.'),
     new Error('Realtime subscription timed out'),
+    new Error('channel error: transport failure'),
+    new Error('socket closed: 1001 (Stream end encountered)'),
     namedError('MultiplayerActionError', 'Game action failed', { status: 0 }),
   ]) {
     assert.equal(classifyError(error), 'network', error.message);
@@ -59,6 +61,12 @@ test('app errors with frames keep stack-trace grouping', () => {
 });
 
 test('library and frameless errors stack by operation, code and normalized message', () => {
+  const realtime = getManualStackingKey(
+    new Error('InvalidJWTToken: Token has expired 877 seconds ago'),
+    'Realtime game subscription',
+    true,
+  );
+  assert.equal(realtime.key, 'Realtime game subscription|Error||InvalidJWTToken: Token has expired <n> seconds ago');
   const first = namedError('MultiplayerActionError', 'Game 0b9a7e4c-2f61-4a8e-9f00-1c2d3e4f5a6b has 3 turns', {
     status: 503,
   });

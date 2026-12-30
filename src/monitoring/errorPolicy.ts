@@ -14,7 +14,7 @@ const networkErrorNames = new Set([
   'TimeoutError',
 ]);
 const networkMessagePattern =
-  /failed to fetch|fetch failed|network request failed|network request timed out|networkerror|load failed|the internet connection appears to be offline|network connection was lost|failed to send a request to the edge function|unable to reach sucker! services|request timed out|timed out/i;
+  /failed to fetch|fetch failed|network request failed|network request timed out|networkerror|load failed|the internet connection appears to be offline|network connection was lost|failed to send a request to the edge function|unable to reach sucker! services|request timed out|timed out|transport failure|socket closed|heartbeat timeout/i;
 
 // Auth failures caused by what the player typed or how fast they retried.
 const expectedAuthCodes = new Set([
@@ -65,7 +65,8 @@ export function getManualStackingKey(error: unknown, operation: string | null, h
   }
 
   const { code, message, name, status } = readError(error);
-  if (hasStackFrames && code === null && !libraryErrorPattern.test(name)) {
+  // Supabase sends plain Errors from the same frames for unrelated channel failures.
+  if (hasStackFrames && code === null && !libraryErrorPattern.test(name) && !operation.startsWith('Realtime ')) {
     return null;
   }
 
