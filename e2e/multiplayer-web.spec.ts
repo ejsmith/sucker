@@ -1788,7 +1788,9 @@ test('Hall of Suckers opens the same player profile with head-to-head stats', as
 
   await alicePage.getByTestId('player-section-headToHead').click();
   await expect(playerStatsPage.getByTestId('head-to-head-stats-comparison').getByText('Your Record')).toBeVisible();
-  await expect(playerStatsPage.getByTestId('head-to-head-stats-comparison').getByText('210', { exact: true })).toBeVisible();
+  await expect(
+    playerStatsPage.getByTestId('head-to-head-stats-comparison').getByText('210', { exact: true }),
+  ).toBeVisible();
 
   await alicePage.getByTestId('player-stats-back-button').click();
   await expect(playerStatsPage).toHaveCount(0);
