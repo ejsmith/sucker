@@ -34,6 +34,17 @@ export const fetchWithAuthRecovery: typeof fetch = async (input, init) => {
 };
 
 async function fetchRestWithTimeout(input: Parameters<typeof fetch>[0], init: Parameters<typeof fetch>[1]) {
+  // When an expired session cannot be refreshed, Supabase sends the request
+  // with the public key instead. Row security then returns no rows rather than
+  // an error, which looked like the player's games had been deleted. Every
+  // database request here needs a signed-in player, so fail as a dropped
+  // connection, which callers retry.
+  const headers = new Headers(init?.headers);
+  const publicKey = headers.get('apikey');
+  if (publicKey && headers.get('Authorization') === `Bearer ${publicKey}`) {
+    throw new TypeError('Network request failed: no signed-in session is available.');
+  }
+
   const controller = new AbortController();
   const originalSignal = init?.signal;
   const abort = () => controller.abort();

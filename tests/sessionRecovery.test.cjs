@@ -13,6 +13,7 @@ function loadModule(name, globals = {}) {
     exports,
     URL,
     AbortController,
+    Headers,
     setTimeout,
     clearTimeout,
     require: () => ({ sessionConnectionMessage: 'Temporary connection error' }),
@@ -97,6 +98,25 @@ test('auth transport does not change game action HTTP failures', async () => {
   const response = { status: 503 };
   const { fetchWithAuthRecovery } = loadModule('authFetch', { fetch: async () => response });
   assert.equal(await fetchWithAuthRecovery('https://example.test/functions/v1/game-action'), response);
+});
+
+test('a database request without a player session fails as a connection error instead of reading as signed out', async () => {
+  const response = { status: 200 };
+  let sent = 0;
+  const { fetchWithAuthRecovery } = loadModule('authFetch', {
+    fetch: async () => {
+      sent += 1;
+      return response;
+    },
+  });
+  const request = (token) =>
+    fetchWithAuthRecovery('https://example.test/rest/v1/games', {
+      headers: new Headers({ apikey: 'public-key', Authorization: `Bearer ${token}` }),
+    });
+  await assert.rejects(request('public-key'), (error) => isTemporarySessionError(error));
+  assert.equal(sent, 0);
+  assert.equal(await request('player-token'), response);
+  assert.equal(sent, 1);
 });
 
 test('a stalled auth request is aborted and its timer is cleaned up', async () => {
