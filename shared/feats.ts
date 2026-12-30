@@ -16,6 +16,7 @@ import {
 import {
   comebackPointMargin,
   getEffectiveStatTurns,
+  mulliganTokenCost,
   punchTokenCost,
   type buildCompletedPlayerStats,
   type SuckerStatAction,
@@ -839,8 +840,8 @@ function scanPlayerTurns(actions: SuckerStatAction[], playerId: string, pendingF
         break;
       case 'mulligan':
         turnOpen = true;
-        tokens -= suckerTokenCosts.mulligan;
-        spentThisTurn += suckerTokenCosts.mulligan;
+        tokens -= mulliganTokenCost(action.payload);
+        spentThisTurn += mulliganTokenCost(action.payload);
         settleChase();
         rollsThisTurn = 0;
         extraRollsThisTurn = 0;

@@ -69,6 +69,7 @@ test('the recap tallies punches, moments, and the token ledger for each player',
     extraRolls: 1,
     left: 4,
     mulligans: 3,
+    mulligansUsed: 1,
     punches: 5,
     spent: 9,
   });
@@ -78,6 +79,7 @@ test('the recap tallies punches, moments, and the token ledger for each player',
     extraRolls: 0,
     left: 9,
     mulligans: 0,
+    mulligansUsed: 0,
     punches: 3,
     spent: 3,
   });
@@ -114,7 +116,7 @@ test("the recap finds each player's biggest splurge and what their paid turns sc
     dice: [1, 2, 3, 4, 6],
     punched: true,
     score: 25,
-    spend: { extraRolls: 0, mulligans: 1 },
+    spend: { extraRolls: 0, mulligans: 1, mulliganTokens: 3 },
   });
   // It bought nothing.
   assert.deepEqual(alice.tokens.bought, { points: 22, tokens: 5 });
@@ -124,9 +126,35 @@ test("the recap finds each player's biggest splurge and what their paid turns sc
     dice: [4, 4, 4, 4, 4],
     punched: false,
     score: 50,
-    spend: { extraRolls: 3, mulligans: 1 },
+    spend: { extraRolls: 3, mulligans: 1, mulliganTokens: 3 },
   });
   assert.deepEqual(bob.tokens.bought, { points: 50, tokens: 9 });
+});
+
+test('each Mulligan counts at the price it was bought for', () => {
+  const spent = (id, turnIndex, category, score, mulligans, status) => ({
+    ...turn(id, turnIndex, 'alice', category, score, status),
+    extra_rolls: 0,
+    mulligans,
+  });
+  const mulligan = (payload) => ({ action_type: 'mulligan', actor_id: 'alice', payload });
+  const [alice] = buildGameRecap({
+    // The first was bought before Mulligans kept their price.
+    actions: [mulligan({}), mulligan({ tokenCost: 2 }), mulligan({ tokenCost: 2, turnId: 't2' })],
+    players,
+    turns: [
+      spent('t1', 1, 'ones', 3, 1),
+      spent('t2', 2, 'chance', 9, 1, 'mulliganed'),
+      // Carries the Mulliganed turn's spend.
+      spent('t3', 3, 'chance', 25, 2),
+    ],
+  }).players;
+
+  assert.equal(alice.tokens.mulligans, 7);
+  assert.equal(alice.tokens.mulligansUsed, 3);
+  assert.equal(alice.tokens.spent, 7);
+  assert.deepEqual(alice.tokens.bought, { points: 28, tokens: 7 });
+  assert.deepEqual(alice.tokens.biggestSplurge.spend, { extraRolls: 0, mulligans: 2, mulliganTokens: 4 });
 });
 
 test('a splurge tie goes to the turn whose score stood', () => {

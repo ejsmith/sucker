@@ -1214,7 +1214,7 @@ test('multiplayer mulligan resets rolls and can be repeated before rolling', asy
       mask: [alicePage.getByTestId('dice-tray')],
     });
 
-    for (const tokens of [7, 4, 1]) {
+    for (const tokens of [8, 6, 4, 2, 0]) {
       await alicePage.getByTestId('token-option-mulligan').click();
       await expect(alicePage.getByTestId('token-menu-overlay')).toHaveCount(0);
       await expect(alicePage.getByTestId('token-menu-button')).toHaveText(String(tokens));

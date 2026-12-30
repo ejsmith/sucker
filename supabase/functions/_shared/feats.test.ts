@@ -240,7 +240,7 @@ Deno.test('Sucker chases reward landing it and shame missing, especially when it
   assertEquals(landed.includes('worth_every_penny'), true);
   assertEquals(landed.includes('sucker_born_every_minute'), false);
 
-  // Two Mulligans leave 4 tokens; four hunts spend the rest.
+  // Two Mulligans at the old price of 3 leave 4 tokens; four hunts spend the rest.
   const mulligan: SuckerStatAction = { action_type: 'mulligan', actor_id: 'player' };
   const broke = featsFor('player', [mulligan, mulligan, ...chase, hunt('player'), miss[3], scored('player', 'chance')]);
   assertEquals(broke.includes('all_in_all_gone'), true);

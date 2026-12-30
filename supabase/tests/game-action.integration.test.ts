@@ -1400,7 +1400,7 @@ Deno.test('game-action allows repeated active-turn mulligans before and after ro
   const wrongTurn = await invokeGameAction(bob, { gameId: game.id, type: 'mulligan' }, 400);
   assertEquals(wrongTurn.error, 'It is not your turn.');
 
-  for (let usage = 1; usage <= 3; usage += 1) {
+  for (let usage = 1; usage <= 4; usage += 1) {
     if (usage === 2) {
       await invokeGameAction(alice, { gameId: game.id, held: falseHeld, type: 'roll' });
       await invokeGameAction(alice, {
@@ -1436,17 +1436,23 @@ Deno.test('game-action allows repeated active-turn mulligans before and after ro
   }
 
   const tooPoor = await invokeGameAction(alice, { gameId: game.id, type: 'mulligan' }, 400);
-  assertEquals(tooPoor.error, 'You need 3 Sucker Tokens to Mulligan.');
+  assertEquals(tooPoor.error, 'You need 2 Sucker Tokens to Mulligan.');
   const events = await loadTokenEvents(game.id);
   assertEquals(
     events.map((event) => [event.token_delta, event.target_turn_id]),
     [
-      [-3, null],
-      [-3, null],
-      [-3, null],
+      [-2, null],
+      [-2, null],
+      [-2, null],
+      [-2, null],
     ],
   );
-  assertEquals((await loadActions(game.id)).filter((action) => action.action_type === 'mulligan').length, 3);
+  assertEquals(
+    (await loadActions(game.id))
+      .filter((action) => action.action_type === 'mulligan')
+      .map((action) => actionPayloadValue(action.payload, 'tokenCost')),
+    [2, 2, 2, 2],
+  );
 });
 
 Deno.test(
