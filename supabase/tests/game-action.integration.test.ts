@@ -2026,6 +2026,129 @@ Deno.test('Wrong Box is awarded on the move, and its backfill migration agrees',
   assertEquals(JSON.stringify(await wrongBoxPlayers()), JSON.stringify([alice.id]));
 });
 
+Deno.test('tightening the common feats keeps only the awards the new rules give', async () => {
+  const [alice, bob] = await createUsers('tighten', ['Alice', 'Bob']);
+  const gameId = ((await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow)
+    .id;
+  const start = Date.now();
+  const actions: Record<string, unknown>[] = [];
+  const add = (user: TestUser, action_type: string, payload: Record<string, unknown> = {}) =>
+    actions.push({
+      action_type,
+      actor_id: user.id,
+      created_at: new Date(start + actions.length * 1000).toISOString(),
+      game_id: gameId,
+      payload,
+    });
+  const miss = { dice: [1, 2, 3, 4, 6] };
+  const straight = { dice: [6, 2, 4, 3, 5] };
+  const sucker = { dice: [5, 5, 5, 5, 5] };
+  // Two first-roll straights and a Sucker bought with the last token for
+  // Alice. Bob has one straight and, after a 2-token Mulligan, a token to
+  // spare.
+  for (const [user, straights, extraRolls] of [
+    [alice, 2, 10],
+    [bob, 1, 7],
+  ] as const) {
+    for (let turn = 0; turn < straights; turn += 1) {
+      add(user, 'roll', straight);
+      add(user, 'score_category', { category: 'largeStraight' });
+    }
+    if (user === bob) add(user, 'mulligan', { tokenCost: 2 });
+    for (let count = 0; count < 4; count += 1) add(user, 'roll', miss);
+    for (let count = 1; count <= extraRolls; count += 1) {
+      add(user, 'extra_roll');
+      add(user, 'roll', count === extraRolls ? sucker : miss);
+    }
+    add(user, 'score_category', { category: 'chance' });
+  }
+  // Alice robs Bob's Sucker at 30%; Bob robs hers at 45%.
+  for (const [index, [puncher, target, chanceDie]] of (
+    [
+      [alice, bob, 3],
+      [bob, alice, 4],
+    ] as const
+  ).entries()) {
+    const turnId = crypto.randomUUID();
+    assertNoError(
+      (
+        await admin.from('turns').insert({
+          category: 'sucker',
+          dice: sucker.dice,
+          game_id: gameId,
+          held: [false, false, false, false, false],
+          id: turnId,
+          player_id: target.id,
+          roll_count: 1,
+          score: 50,
+          status: 'punched',
+          turn_index: 900 + index,
+        })
+      ).error,
+    );
+    add(target, 'score_category', { category: 'sucker', turnId });
+    add(puncher, 'sucker_punch', { chanceDie, landed: true, targetPlayerId: target.id, turnId });
+  }
+  // Inserted as SQL because the app's types leave created_at to the database.
+  await runSql(async (database) => {
+    await database.queryArray(
+      `insert into public.turn_actions (action_type, actor_id, created_at, game_id, payload)
+       select action_type, actor_id, created_at, game_id, payload
+       from jsonb_to_recordset($1::jsonb)
+         as action (action_type text, actor_id uuid, created_at timestamptz, game_id uuid, payload jsonb)`,
+      [JSON.stringify(actions)],
+    );
+  });
+  // Bob spent 12 and lost by 150. Alice spent 11.
+  const result = (player: TestUser, opponent: TestUser, final_score: number, sucker_tokens_spent: number) => ({
+    final_score,
+    game_id: gameId,
+    opponent_id: opponent.id,
+    player_id: player.id,
+    sucker_tokens_spent,
+    upper_bonus_awarded: false,
+    won: player === alice,
+  });
+  assertNoError(
+    (await admin.from('game_player_results').insert([result(alice, bob, 350, 11), result(bob, alice, 200, 12)])).error,
+  );
+
+  const both = ['bought_it', 'daylight_robbery', 'four_score', 'hat_trick', 'seeing_double', 'spotless'];
+  const awards = [...both, 'straight_out_the_gate', 'sucker_punched'];
+  assertNoError(
+    (
+      await admin.from('player_feats').insert([
+        ...[...awards, 'blowout', 'high_roller'].map((feat_key) => ({
+          feat_key,
+          game_id: gameId,
+          player_id: alice.id,
+        })),
+        ...[...awards, 'blown_out', 'money_pit'].map((feat_key) => ({
+          feat_key,
+          game_id: gameId,
+          player_id: bob.id,
+        })),
+      ])
+    ).error,
+  );
+  await runSql(async (database) => {
+    await database.queryArray(
+      await Deno.readTextFile(new URL('../migrations/20261230120000_tighten_common_feats.sql', import.meta.url)),
+    );
+  });
+
+  const kept = await selectMany<{ feat_key: string; player_id: string }>(
+    admin.from('player_feats').select('feat_key, player_id').eq('game_id', gameId).order('feat_key'),
+  );
+  const keptBy = (user: TestUser) =>
+    kept
+      .filter((feat) => feat.player_id === user.id)
+      .map((feat) => feat.feat_key)
+      .join(' ');
+  assertEquals(keptBy(alice), 'blowout bought_it daylight_robbery four_score straight_out_the_gate');
+  assertEquals(keptBy(bob), 'blown_out four_score money_pit sucker_punched');
+});
+
 Deno.test('game-action scratches, pass responses, game completion, and stats are written end to end', async () => {
   const [alice, bob, charlie] = await createUsers('completion', ['Alice', 'Bob', 'Charlie']);
   const created = await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' });
@@ -2060,12 +2183,10 @@ Deno.test('game-action scratches, pass responses, game completion, and stats are
             'cant_stop',
             'five_alarm_fire',
             'four_score',
-            'hat_trick',
             'high_five',
             'natural',
             'on_a_roll',
             'scratch_fever',
-            'seeing_double',
             'six_pack',
             'sucker_spree_3',
             'sucker_spree_4',

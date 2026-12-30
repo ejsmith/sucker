@@ -73,18 +73,33 @@ Deno.test('Natural counts only the first roll since the last submission, Mulliga
   );
 });
 
-Deno.test('Bought It requires five of a kind on a roll past the standard four', () => {
-  const misses = [1, 2, 3, 4, 5].map(() => roll('player', [1, 2, 3, 4, 6]));
-  const standard = misses.slice(0, 3);
-  assertEquals(featsFor('player', [...standard, roll('player', [2, 2, 2, 2, 2])]).includes('bought_it'), false);
-  assertEquals(
-    featsFor('player', [
-      ...misses.slice(0, 4),
-      { action_type: 'extra_roll', actor_id: 'player' },
-      roll('player', [2, 2, 2, 2, 2]),
-    ]).includes('bought_it'),
-    true,
-  );
+Deno.test('Bought It needs five of a kind on the Extra Roll your last token bought', () => {
+  const miss = roll('player', [1, 2, 3, 4, 6]);
+  const sucker = roll('player', [2, 2, 2, 2, 2]);
+  const extra: SuckerStatAction = { action_type: 'extra_roll', actor_id: 'player' };
+  const chase = (extraRolls: number) => [
+    ...Array<SuckerStatAction>(4).fill(miss),
+    ...Array.from({ length: extraRolls - 1 }, () => [extra, miss]).flat(),
+    extra,
+    sucker,
+  ];
+  const boughtIt = (actions: SuckerStatAction[]) => featsFor('player', actions).includes('bought_it');
+  assertEquals(boughtIt(chase(10)), true);
+  assertEquals(boughtIt(chase(9)), false);
+  // Punches are paid from the same tokens.
+  assertEquals(boughtIt([punch('player', { landed: false, tokenCost: 3 }), ...chase(7)]), true);
+  assertEquals(boughtIt([punch('player', { landed: false, tokenCost: 3 }), ...chase(6)]), false);
+  // So are Mulligans, at the price each one recorded, or 3 before prices were.
+  const mulligan = (payload?: unknown): SuckerStatAction => ({ action_type: 'mulligan', actor_id: 'player', payload });
+  assertEquals(boughtIt([mulligan({ tokenCost: 2 }), ...chase(8)]), true);
+  assertEquals(boughtIt([mulligan({ tokenCost: 2 }), ...chase(7)]), false);
+  assertEquals(boughtIt([mulligan(), ...chase(7)]), true);
+  // Being broke is not enough: the Sucker has to come on the roll it bought.
+  const broke = [...chase(10), scored('player')];
+  assertEquals(boughtIt([...chase(10).slice(0, -1), miss, scored('player'), sucker]), false);
+  assertEquals(boughtIt([...broke, miss, sucker]), true);
+  const allUpFront = [miss, miss, miss, miss, ...Array<SuckerStatAction>(10).fill(extra)];
+  assertEquals(boughtIt([...allUpFront, sucker]), false);
 });
 
 Deno.test('winning feats require a win and read the final scorecard and spending', () => {
@@ -98,8 +113,12 @@ Deno.test('winning feats require a win and read the final scorecard and spending
 
   const extraRolls = Array.from({ length: 10 }, () => ({ action_type: 'extra_roll' as const, actor_id: 'player' }));
   const spender = featsFor('player', extraRolls, { winnerId: 'player' });
-  assertEquals(spender.includes('high_roller'), true);
+  assertEquals(spender.includes('high_roller'), false);
   assertEquals(spender.includes('penny_pincher'), false);
+  const bigSpender = [...extraRolls, ...extraRolls.slice(0, 2)];
+  assertEquals(featsFor('player', bigSpender, { winnerId: 'player' }).includes('high_roller'), true);
+  assertEquals(featsFor('player', bigSpender, { winnerId: 'opponent' }).includes('money_pit'), true);
+  assertEquals(featsFor('player', bigSpender.slice(1), { winnerId: 'opponent' }).includes('money_pit'), false);
 
   const chin = featsFor(
     'player',
@@ -315,10 +334,14 @@ Deno.test('scorecard defeats read the final card and the Sucker Deal history', (
 });
 
 Deno.test('losing defeats need a loss, and ties award neither feats nor defeats for the result', () => {
-  const blowout = { opponentScorecard: { chance: 30, sucker: 50 }, scorecard: { ones: 1 } };
+  const blowout = { opponentScorecard: { chance: 101, sucker: 50 }, scorecard: { ones: 1 } };
   const loser = featsFor('player', [], { ...blowout, winnerId: 'opponent' });
   assertEquals(loser.includes('blown_out'), true);
   assertEquals(loser.includes('died_rich'), true);
+  const close = { opponentScorecard: { chance: 100, sucker: 50 }, scorecard: { ones: 1 } };
+  assertEquals(featsFor('player', [], { ...close, winnerId: 'opponent' }).includes('blown_out'), false);
+  const winner = { opponentScorecard: blowout.scorecard, scorecard: blowout.opponentScorecard };
+  assertEquals(featsFor('player', [], { ...winner, winnerId: 'player' }).includes('blowout'), true);
 
   const tie = featsFor('player', [], { winnerId: null });
   assertEquals(tie.includes('heartbreaker'), false);
@@ -399,28 +422,32 @@ Deno.test('Sucker tiers count each run of rolls once, so a 6-Sucker game earns e
   const sucker = (face: number) => roll('player', [face, face, face, face, face]);
   const sixSuckers = [1, 2, 3, 4, 5, 6].flatMap((face) => [sucker(face), scored('player')]);
   const six = featsFor('player', sixSuckers);
-  for (const key of ['seeing_double', 'hat_trick', 'four_score', 'high_five', 'six_pack'] as const) {
+  for (const key of ['four_score', 'high_five', 'six_pack'] as const) {
     assertEquals(six.includes(key), true, key);
   }
   assertEquals(six.includes('lucky_seven'), false);
 
   // Rolling again with all five held, or buying another roll, is the same Sucker.
   const heldReroll = featsFor('player', [
+    ...sixSuckers.slice(0, 4),
     sucker(6),
     sucker(6),
     { action_type: 'extra_roll', actor_id: 'player' },
     sucker(6),
     scored('player'),
   ]);
-  assertEquals(heldReroll.includes('seeing_double'), false);
+  assertEquals(heldReroll.includes('four_score'), false);
 
   // A Mulligan starts the dice over, so a second Sucker after it counts.
   const mulligan: SuckerStatAction = { action_type: 'mulligan', actor_id: 'player' };
-  assertEquals(featsFor('player', [sucker(6), mulligan, sucker(3)]).includes('seeing_double'), true);
+  assertEquals(
+    featsFor('player', [...sixSuckers.slice(0, 4), sucker(6), mulligan, sucker(3)]).includes('four_score'),
+    true,
+  );
 
   // The opponent's Suckers are theirs.
-  const shared = featsFor('player', [sucker(6), scored('player'), roll('opponent', [2, 2, 2, 2, 2])]);
-  assertEquals(shared.includes('seeing_double'), false);
+  const shared = featsFor('player', [...sixSuckers.slice(0, 6), roll('opponent', [2, 2, 2, 2, 2])]);
+  assertEquals(shared.includes('four_score'), false);
 
   // The tiers are awarded mid-game, the moment the Sucker lands.
   const eight = buildInstantPlayerFeats({
@@ -481,7 +508,6 @@ Deno.test('Back-to-Back and Anything You Can Do read the turn before', () => {
     playerId: 'player',
   });
   assertEquals(redone.includes('back_to_back'), false);
-  assertEquals(redone.includes('seeing_double'), true);
   const theirs = featsFor('player', [
     sucker('opponent'),
     scored('opponent', 'sucker'),
@@ -501,7 +527,6 @@ Deno.test('Back-to-Back and Anything You Can Do read the turn before', () => {
   ];
   assertEquals(featsFor('player', [...thrownAway, sucker('player')]).includes('back_to_back'), false);
   assertEquals(featsFor('opponent', [...thrownAway, sucker('opponent')]).includes('anything_you_can_do'), false);
-  assertEquals(featsFor('player', [...thrownAway, sucker('player')]).includes('seeing_double'), true);
 });
 
 Deno.test('Sucker streak tiers count your turns in a row with a Sucker', () => {
@@ -634,18 +659,29 @@ Deno.test('punching away a scored Sucker robs it, and a Sucker on the replay str
   assertEquals(victim.includes('lightning_strikes_twice'), true);
   // The replay is the same turn again, not a second turn in a row.
   assertEquals(victim.includes('back_to_back'), false);
-  assertEquals(victim.includes('seeing_double'), true);
+
+  // At better than 30% odds the robbery is routine.
+  const likely = robbery.map((action) =>
+    action.action_type === 'sucker_punch' ? punch('player', { landed: true, chanceDie: 4 }) : action,
+  );
+  assertEquals(featsFor('player', likely).includes('daylight_robbery'), false);
+  assertEquals(featsFor('opponent', likely).includes('sucker_punched'), false);
+  assertEquals(featsFor('opponent', likely).includes('lightning_strikes_twice'), true);
 
   // A missed punch, a scratched Sucker, or a later turn's Sucker does not count.
-  const missed = [sucker('opponent'), scored('opponent', 'sucker'), punch('player', { landed: false })];
+  const missed = [sucker('opponent'), scored('opponent', 'sucker'), punch('player', { landed: false, chanceDie: 1 })];
   assertEquals(featsFor('player', missed).includes('daylight_robbery'), false);
   assertEquals(featsFor('opponent', missed).includes('sucker_punched'), false);
-  const scratchedSucker = [sucker('opponent'), scratched('opponent', 'sucker'), punch('player', { landed: true })];
+  const scratchedSucker = [
+    sucker('opponent'),
+    scratched('opponent', 'sucker'),
+    punch('player', { landed: true, chanceDie: 1 }),
+  ];
   assertEquals(featsFor('player', scratchedSucker).includes('daylight_robbery'), false);
   const later = featsFor('opponent', [
     sucker('opponent'),
     scored('opponent', 'sucker'),
-    punch('player', { landed: true }),
+    punch('player', { landed: true, chanceDie: 1 }),
     roll('opponent', [1, 2, 3, 4, 6]),
     scored('opponent'),
     sucker('opponent'),
@@ -654,14 +690,22 @@ Deno.test('punching away a scored Sucker robs it, and a Sucker on the replay str
   assertEquals(later.includes('lightning_strikes_twice'), false);
 });
 
-Deno.test('Straight Out the Gate and Four on the Floor need the first roll of a turn', () => {
-  assertEquals(featsFor('player', [roll('player', [3, 5, 2, 6, 4])]).includes('straight_out_the_gate'), true);
-  assertEquals(featsFor('player', [roll('player', [1, 2, 3, 4, 5])]).includes('straight_out_the_gate'), true);
+Deno.test('Straight Out the Gate needs two first-roll large straights, and Four on the Floor one first roll', () => {
+  const straight = [roll('player', [3, 5, 2, 6, 4]), scored('player')];
+  const gate = (actions: SuckerStatAction[]) => featsFor('player', actions).includes('straight_out_the_gate');
+  assertEquals(gate(straight), false);
+  assertEquals(gate([...straight, roll('player', [1, 2, 3, 4, 5])]), true);
+  assertEquals(gate([...straight, roll('player', [1, 2, 3, 4, 4]), roll('player', [1, 2, 3, 4, 5])]), false);
+  assertEquals(gate([...straight, roll('opponent', [2, 3, 4, 5, 6])]), false);
+  // A Mulligan or a new turn starts the count over.
   assertEquals(
-    featsFor('player', [roll('player', [1, 2, 3, 4, 4]), roll('player', [1, 2, 3, 4, 5])]).includes(
-      'straight_out_the_gate',
-    ),
-    false,
+    gate([
+      ...straight,
+      roll('player', [2, 2, 5, 3, 2]),
+      { action_type: 'mulligan', actor_id: 'player' },
+      roll('player', [2, 3, 4, 5, 6]),
+    ]),
+    true,
   );
   assertEquals(featsFor('player', [roll('player', [2, 2, 5, 2, 2])]).includes('four_on_the_floor'), true);
   assertEquals(featsFor('player', [roll('player', [2, 2, 2, 2, 2])]).includes('four_on_the_floor'), false);
@@ -671,16 +715,6 @@ Deno.test('Straight Out the Gate and Four on the Floor need the first roll of a 
     ),
     false,
   );
-  // A Mulligan or a new turn starts the count over.
-  assertEquals(
-    featsFor('player', [
-      roll('player', [2, 2, 5, 3, 2]),
-      { action_type: 'mulligan', actor_id: 'player' },
-      roll('player', [2, 3, 4, 5, 6]),
-    ]).includes('straight_out_the_gate'),
-    true,
-  );
-  assertEquals(featsFor('opponent', [roll('player', [2, 3, 4, 5, 6])]).includes('straight_out_the_gate'), false);
 });
 
 Deno.test('Flurry needs 3 landed punches, and Rope-a-Dope a win after dodging 3', () => {
@@ -849,17 +883,13 @@ Deno.test('Mulliganing a submitted turn is a Do-Over when it pays and a defeat w
   assertEquals(current.includes('do_over'), false);
 });
 
-Deno.test('final card feats read the total, the zeros, and the tie', () => {
+Deno.test('final card feats read the total and the tie', () => {
   const full = (score: number) => Object.fromEntries(scoreCategories.map((category) => [category, score]));
   const big = featsFor('player', [], { scorecard: full(31), winnerId: 'player' });
   assertEquals(big.includes('club_400'), true);
   assertEquals(big.includes('club_500'), false);
-  assertEquals(big.includes('spotless'), true);
   assertEquals(featsFor('player', [], { scorecard: full(38) }).includes('club_500'), true);
   assertEquals(featsFor('player', [], { scorecard: full(25) }).includes('club_400'), false);
-
-  const zero = featsFor('player', [], { scorecard: { ...full(31), sucker: 0 } });
-  assertEquals(zero.includes('spotless'), false);
 
   const low = featsFor('player', [], { scorecard: full(7), winnerId: 'opponent' });
   assertEquals(low.includes('double_digits'), true);

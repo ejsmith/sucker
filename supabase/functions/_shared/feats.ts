@@ -39,8 +39,6 @@ export type GameFeatKey =
   | 'worth_every_penny'
   | 'do_over'
   | 'sucker_supreme'
-  | 'seeing_double'
-  | 'hat_trick'
   | 'four_score'
   | 'high_five'
   | 'six_pack'
@@ -71,7 +69,6 @@ export type GameFeatKey =
   | 'blowout'
   | 'club_400'
   | 'club_500'
-  | 'spotless'
   | 'glass_jaw'
   | 'choke_artist'
   | 'walked_off'
@@ -169,7 +166,14 @@ function suckerSpree(name: string, turns: number): FeatDefinition {
 }
 
 const closeGameMargin = 5;
-const bigSpendTokens = 10;
+// Nearly everyone spends all 10 starting tokens, so a big spend also takes
+// tokens earned by scratching.
+const bigSpendTokens = 12;
+const bigLeftoverTokens = 10;
+// Wider than the 75-point Blowout wins stat, which almost half of games reach.
+const blowoutFeatMargin = 150;
+const longShotPunchDie = 3;
+const firstRollStraights = 2;
 const suckerChaseExtraRolls = 3;
 const goodMoneyTokens = 3;
 const doOverPoints = 20;
@@ -183,15 +187,13 @@ export const featCatalog: Record<FeatKey, FeatDefinition> = {
   rope_a_dope: feat('Rope-a-Dope', 'Win after your opponent missed 3 or more punches at you.'),
   thanks_i_needed_that: feat('Thanks, I Needed That', 'Get punched, then outscore the erased turn on the replay.'),
   penny_pincher: feat('Penny Pincher', 'Win without spending a token.'),
-  high_roller: feat('High Roller', 'Spend 10 or more tokens and win.'),
+  high_roller: feat('High Roller', `Spend ${bigSpendTokens} or more tokens and win.`),
   deal_with_the_devil: feat('Deal With the Devil', 'Win with a zero in the Sucker box.'),
   natural: feat('Natural', 'Roll five of a kind on the first roll of a turn.'),
-  bought_it: feat('Bought It', 'Roll five of a kind on a purchased Extra Roll.'),
+  bought_it: feat('Bought It', 'Roll five of a kind on an Extra Roll bought with your last token.'),
   worth_every_penny: feat('Worth Every Penny', 'Buy 3 or more Extra Rolls chasing a Sucker in one turn, and land it.'),
   do_over: feat('Do-Over', `Mulligan a submitted turn and score ${doOverPoints} or more points higher on the redo.`),
   sucker_supreme: feat('Sucker Supreme', 'Score 2 extra Sucker bonuses in one game.'),
-  seeing_double: feat('Seeing Double', 'Roll 2 Suckers in one game.'),
-  hat_trick: feat('Hat Trick', 'Roll 3 Suckers in one game.'),
   four_score: feat('Four Score', 'Roll 4 Suckers in one game.'),
   high_five: feat('High Five', 'Roll 5 Suckers in one game.'),
   six_pack: feat('Six Pack', 'Roll 6 Suckers in one game.'),
@@ -211,9 +213,12 @@ export const featCatalog: Record<FeatKey, FeatDefinition> = {
     'Lightning Strikes Twice',
     'Have a Sucker you scored punched away, then roll another on the replay.',
   ),
-  straight_out_the_gate: feat('Straight Out the Gate', 'Roll a large straight on the first roll of a turn.'),
+  straight_out_the_gate: feat(
+    'Straight Out the Gate',
+    'Roll a large straight on the first roll of a turn, twice in one game.',
+  ),
   four_on_the_floor: feat('Four on the Floor', 'Roll four of a kind on the first roll of a turn.'),
-  daylight_robbery: feat('Daylight Robbery', 'Land a punch on a turn that scored a Sucker.'),
+  daylight_robbery: feat('Daylight Robbery', 'Land a punch at 30% odds or worse on a turn that scored a Sucker.'),
   upper_crust: feat('Upper Crust', 'Score at least three of every number in the upper section.'),
   comeback_kid: feat('Comeback Kid', `Win after trailing by ${comebackPointMargin} or more.`),
   wire_to_wire: feat('Wire to Wire', 'Lead after every turn from your first one, and win.'),
@@ -222,10 +227,9 @@ export const featCatalog: Record<FeatKey, FeatDefinition> = {
   last_gasp: feat('Last Gasp', 'Win a Walk-Off on the last roll you had.'),
   photo_finish: feat('Photo Finish', `Win by ${closeGameMargin} points or less.`),
   dead_heat: feat('Dead Heat', 'Finish a game tied.'),
-  blowout: feat('Blowout', 'Win by 75 or more.'),
+  blowout: feat('Blowout', `Win by ${blowoutFeatMargin} or more.`),
   club_400: feat('400 Club', 'Score 400 or more in one game.'),
   club_500: feat('500 Club', 'Score 500 or more in one game.'),
-  spotless: feat('Spotless', 'Finish a game with no zeros or scratches.'),
   giant_killer: feat('Giant Killer', 'Beat someone rated 200 or more above you.'),
   blitz: feat('Blitz', 'Finish a game within an hour of its first roll.'),
   the_long_game: feat('The Long Game', 'Finish a game 30 or more days after its first roll.'),
@@ -259,16 +263,16 @@ export const featCatalog: Record<FeatKey, FeatDefinition> = {
   choke_artist: defeat('Choke Artist', `Lose after leading by ${comebackPointMargin} or more.`),
   walked_off: defeat('Walked Off', "Lead going into your opponent's last turn, then lose on it."),
   heartbreaker: defeat('Heartbreaker', `Lose by ${closeGameMargin} points or less.`),
-  blown_out: defeat('Blown Out', 'Lose by 75 or more.'),
+  blown_out: defeat('Blown Out', `Lose by ${blowoutFeatMargin} or more.`),
   double_digits: defeat('Double Digits', 'Finish a game with under 100 points.'),
   banana_peel: defeat('Banana Peel', 'Lose to someone rated 200 or more below you.'),
   whiff_city: defeat('Whiff City', 'Miss 3 or more Sucker Punches in one game.'),
   cant_miss_missed: defeat("Can't Miss, Missed", 'Miss a Sucker Punch at 75% odds.'),
   boomerang: defeat('Boomerang', 'Miss a punch, then get hit by the counterpunch it handed them.'),
   backfire: defeat('Backfire', 'Land a punch, then watch the replay outscore the turn you erased.'),
-  sucker_punched: defeat('Sucker Punched', 'Have a Sucker you scored punched away.'),
+  sucker_punched: defeat('Sucker Punched', 'Have a Sucker you scored punched away at 30% odds or worse.'),
   died_rich: defeat('Died Rich', 'Lose with 10 or more tokens unspent.'),
-  money_pit: defeat('Money Pit', 'Spend 10 or more tokens and still lose.'),
+  money_pit: defeat('Money Pit', `Spend ${bigSpendTokens} or more tokens and still lose.`),
   sucker_born_every_minute: defeat(
     'Sucker Born Every Minute',
     'Buy 3 or more Extra Rolls chasing a Sucker in one turn, and miss.',
@@ -320,10 +324,9 @@ const upperCategoryFaces: [UpperCategory, number][] = [
 
 const upperBonusThreshold = 63;
 
-// Each tier is its own feat, so a 6-Sucker game earns every tier from 2 to 6.
+// Each tier is its own feat, so a 6-Sucker game earns every tier from 4 to 6.
+// Fewer than 4 happens in half of all games, so it earns nothing.
 const suckerCountFeats: [number, GameFeatKey][] = [
-  [2, 'seeing_double'],
-  [3, 'hat_trick'],
   [4, 'four_score'],
   [5, 'high_five'],
   [6, 'six_pack'],
@@ -432,8 +435,6 @@ export const instantFeatKeys: ReadonlySet<GameFeatKey> = new Set<GameFeatKey>([
   'cant_miss_missed',
   'boomerang',
   'sucker_punched',
-  'seeing_double',
-  'hat_trick',
   'four_score',
   'high_five',
   'six_pack',
@@ -532,7 +533,6 @@ export function buildCompletedPlayerFeats({
   if (finalScore >= 400) feats.add('club_400');
   if (finalScore >= 500) feats.add('club_500');
   if (finalScore < 100) feats.add('double_digits');
-  if (Object.values(player.scorecard).every((score) => score !== null && score > 0)) feats.add('spotless');
   if (winnerId === null) feats.add('dead_heat');
 
   const timeline = scoreTimeline(turns, player.id, opponent.id);
@@ -545,7 +545,7 @@ export function buildCompletedPlayerFeats({
     if (player.scorecard.sucker === 0) feats.add('deal_with_the_devil');
     if (result.comeback_win) feats.add('comeback_kid');
     if (result.buzzer_beater_win) feats.add('buzzer_beater');
-    if (result.blowout_win) feats.add('blowout');
+    if (margin >= blowoutFeatMargin) feats.add('blowout');
     if (margin <= closeGameMargin) feats.add('photo_finish');
     if (result.sucker_punches_received - result.forced_rerolls >= 3) feats.add('rope_a_dope');
     const firstTurn = timeline.findIndex((entry) => entry.playerId === player.id);
@@ -561,8 +561,8 @@ export function buildCompletedPlayerFeats({
     if (timeline.some((entry) => entry.leadAfter >= comebackPointMargin)) feats.add('choke_artist');
     if (finalTurn?.playerId === opponent.id && finalTurn.leadBefore > 0) feats.add('walked_off');
     if (-margin <= closeGameMargin) feats.add('heartbreaker');
-    if (result.blowout_loss) feats.add('blown_out');
-    if (result.sucker_tokens_leftover >= bigSpendTokens) feats.add('died_rich');
+    if (-margin >= blowoutFeatMargin) feats.add('blown_out');
+    if (result.sucker_tokens_leftover >= bigLeftoverTokens) feats.add('died_rich');
     if (result.sucker_tokens_spent >= bigSpendTokens) feats.add('money_pit');
   }
 
@@ -581,7 +581,7 @@ export function buildRageQuitDefeats({
   player: Player;
 }): GameFeatKey[] {
   const feats = new Set<GameFeatKey>();
-  if (player.suckerTokens >= bigSpendTokens) feats.add('big_bang');
+  if (player.suckerTokens >= bigLeftoverTokens) feats.add('big_bang');
   if (totalScore(player.scorecard) > totalScore(opponent.scorecard)) feats.add('flipped_a_winner');
 
   // A Sucker Deal is a scratch, so it finishes a turn too.
@@ -654,6 +654,7 @@ function scanTurnHistory(actions: SuckerStatAction[], playerId: string, opponent
   const player = newSide();
   const opponent = newSide();
   let suckers = 0;
+  let straights = 0;
 
   for (const action of actions) {
     const side = action.actor_id === playerId ? player : action.actor_id === opponentId ? opponent : null;
@@ -666,7 +667,10 @@ function scanTurnHistory(actions: SuckerStatAction[], playerId: string, opponent
         if (!side.dice) break;
         const sucker = isSuckerRoll(side.dice);
         if (side === player) {
-          if (side.rolls === 1 && isLargeStraight(side.dice)) feats.add('straight_out_the_gate');
+          if (side.rolls === 1 && isLargeStraight(side.dice)) {
+            straights += 1;
+            if (straights >= firstRollStraights) feats.add('straight_out_the_gate');
+          }
           if (side.rolls === 1 && isFourOfAKind(side.dice)) feats.add('four_on_the_floor');
           if (sucker && !side.runSucker) {
             suckers += 1;
@@ -745,7 +749,10 @@ function scanTurnHistory(actions: SuckerStatAction[], playerId: string, opponent
         const punched = target && target !== side ? target.turns.pop() : undefined;
         if (!target || !punched) break;
         target.erased = { ...punched, by: 'punch' };
-        if (punched.scoredSucker) feats.add(target === player ? 'sucker_punched' : 'daylight_robbery');
+        const chanceDie = payloadValue(action.payload, 'chanceDie');
+        if (punched.scoredSucker && typeof chanceDie === 'number' && chanceDie <= longShotPunchDie) {
+          feats.add(target === player ? 'sucker_punched' : 'daylight_robbery');
+        }
         break;
       }
       default:
@@ -812,7 +819,10 @@ function scanPlayerTurns(actions: SuckerStatAction[], playerId: string, pendingF
         const dice = payloadValue(action.payload, 'dice');
         if (Array.isArray(dice) && dice.length === 5 && dice.every((die) => die === dice[0])) {
           if (rollsThisTurn === 1) feats.add('natural');
-          if (rollsThisTurn > maxRollsPerTurn) feats.add('bought_it');
+          // Out of tokens and out of rolls: this is the roll the last token bought.
+          if (extraRollsThisTurn > 0 && tokens <= 0 && rollsThisTurn >= maxRollsPerTurn + extraRollsThisTurn) {
+            feats.add('bought_it');
+          }
           if (chase.extraRolls > 0) chase.landed = true;
           if (suckerScratched) feats.add('buyers_remorse');
         }
