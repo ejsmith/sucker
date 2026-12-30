@@ -1359,6 +1359,7 @@ export function MultiplayerLobby({
   if (page === 'completedGames') {
     return renderShell(
       <ScrollView
+        key="completedGames"
         contentContainerStyle={[lobbyStyles.scrollContent, scrollSafeAreaStyle]}
         refreshControl={
           <RefreshControl
@@ -1440,6 +1441,7 @@ export function MultiplayerLobby({
   if (page === 'completedGameDetail') {
     return renderShell(
       <ScrollView
+        key="completedGameDetail"
         contentContainerStyle={[lobbyStyles.scrollContent, scrollSafeAreaStyle]}
         showsVerticalScrollIndicator={false}
         style={lobbyStyles.scroll}
@@ -1541,6 +1543,7 @@ export function MultiplayerLobby({
   if (page === 'community') {
     return renderShell(
       <ScrollView
+        key="community"
         contentContainerStyle={[lobbyStyles.scrollContent, scrollSafeAreaStyle]}
         showsVerticalScrollIndicator={false}
         style={lobbyStyles.scroll}
@@ -1582,6 +1585,7 @@ export function MultiplayerLobby({
   if (page === 'pastGame' && pastGame) {
     return renderShell(
       <ScrollView
+        key="pastGame"
         contentContainerStyle={[lobbyStyles.scrollContent, scrollSafeAreaStyle]}
         showsVerticalScrollIndicator={false}
         style={lobbyStyles.scroll}

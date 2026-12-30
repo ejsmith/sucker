@@ -21,7 +21,6 @@ export type RemoteGameRow = {
   last_nudged_at: string | null;
   state: GameState;
   status: RemoteGameStatus;
-  sucker_tokens_spent: Record<string, number>;
   // When the current player's turn began. Older rows loaded before the
   // inactivity forfeit existed may lack it.
   turn_started_at?: string;

@@ -1824,6 +1824,9 @@ export function LocalGameScreen({
   const showRecap = Boolean(isRemoteGame && gameOverVisible && !rageQuit && !timedOut);
   const recapGameId = showRecap && isRemoteGameFinished ? game.id : null;
   const partingShotHand = isRemoteGameFinished && myProfileId ? getPartingShotHand(game, myProfileId) : null;
+  // Set when a send fails. The game stays busy while the app retries a line that
+  // lost its connection, so until that ends the line may still go through.
+  const isPartingShotQueued = partingShotFailed && isRemoteBusy;
   const isRecapOverlayOpen =
     showRecap && (recapPageGameId === game.id || (Boolean(partingShotHand) && partingShotSheetGameId === game.id));
   // The recap page and the last-word sheet sit inside the game screen, so the
@@ -1843,6 +1846,18 @@ export function LocalGameScreen({
     recap: currentRecap,
     retry: retryRecap,
   } = useGameRecap(isRemoteGame && remoteHandlers ? recapGameId : null);
+
+  // Once the line lands, now or after a retry, the open sheet and the button
+  // that opened it are gone, so land on the line just sent. A web heading can't
+  // take focus, so web goes to the Recap button beside it.
+  const isPartingShotSent = showRecap && isRemoteGameFinished && !partingShotHand && partingShotSheetGameId === game.id;
+  useEffect(() => {
+    if (!isPartingShotSent) return;
+    const frame = requestAnimationFrame(() =>
+      focusAccessibilityTarget((Platform.OS === 'web' ? gameOverRecapButtonRef : lastWordsRef).current),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [isPartingShotSent]);
 
   useEffect(() => {
     if (!rageQuitGameId) {
@@ -3418,13 +3433,14 @@ export function LocalGameScreen({
   }
 
   function openPartingShotSheet() {
-    setPartingShotFailed(false);
+    // A line still waiting to send keeps its notice.
+    setPartingShotFailed((failed) => failed && isRemoteBusy);
     setPartingShotSheetGameId(game.id);
   }
 
-  function closePartingShotSheet(returnFocusTarget = partingShotButtonRef) {
+  function closePartingShotSheet() {
     setPartingShotSheetGameId(null);
-    requestAnimationFrame(() => focusAccessibilityTarget(returnFocusTarget.current));
+    requestAnimationFrame(() => focusAccessibilityTarget(partingShotButtonRef.current));
   }
 
   function closeRecapPage() {
@@ -3440,13 +3456,7 @@ export function LocalGameScreen({
       () => remoteHandlers.onPartingShot(lineId),
       () => setIsSendingPartingShot(false),
     );
-    if (!sent) {
-      setPartingShotFailed(true);
-      return;
-    }
-    // The button that opened the sheet is gone, so land on the line just sent.
-    // A web heading can't take focus, so web goes to the Recap button beside it.
-    closePartingShotSheet(Platform.OS === 'web' ? gameOverRecapButtonRef : lastWordsRef);
+    if (!sent) setPartingShotFailed(true);
   }
 
   async function handleRematch() {
@@ -5289,6 +5299,7 @@ export function LocalGameScreen({
                 <PartingShotSheet
                   home={homePlayer}
                   failed={partingShotFailed}
+                  isQueued={isPartingShotQueued}
                   isSending={isSendingPartingShot}
                   key={game.id}
                   onClose={() => closePartingShotSheet()}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type Ref, type RefObject } from 'react';
+import { useIsFocused, useNavigation } from 'expo-router';
 import { BackHandler, Image, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { categoryLabels, suckerTokenCosts, type PartingShot, type Player } from '../game';
 import type { PlayerGameRecap, ScoredBox } from '../../shared/gameRecap';
@@ -30,8 +31,13 @@ function small(unit: Unit, size: number) {
 }
 
 // The recap page and the trash-talk sheet draw over the Game Over panel, so the
-// Android back button and the web Escape key close them instead of the game.
-function useDismissOnBack(onClose: () => void, enabled = true) {
+// Android back button and the web Escape key close them instead of the game, and
+// the iOS back swipe can't leave the game from under them. A game opened on top
+// of this one (from a notification) keeps its own back button and keys.
+function useDismissOnBack(onClose: () => void, canDismiss = true) {
+  const isFocused = useIsFocused();
+  const navigation = useNavigation();
+  const enabled = canDismiss && isFocused;
   const close = useRef(onClose);
   useEffect(() => {
     close.current = onClose;
@@ -51,6 +57,10 @@ function useDismissOnBack(onClose: () => void, enabled = true) {
     });
     return () => subscription.remove();
   }, [enabled]);
+  useEffect(() => {
+    navigation.setOptions({ gestureEnabled: false });
+    return () => navigation.setOptions({ gestureEnabled: true });
+  }, [navigation]);
 }
 
 // On the web, keep keyboard focus inside an open overlay. Tabbing out of either
@@ -470,6 +480,7 @@ export function LastWord({
 export function PartingShotSheet({
   failed,
   home,
+  isQueued,
   isSending,
   lines,
   onClose,
@@ -480,6 +491,8 @@ export function PartingShotSheet({
 }: {
   failed: boolean;
   home: Player;
+  // The connection dropped mid-send; the app keeps retrying the line.
+  isQueued: boolean;
   isSending: boolean;
   lines: readonly PartingShotLine[];
   onClose: () => void;
@@ -489,6 +502,8 @@ export function PartingShotSheet({
   unit: Unit;
 }) {
   const [selected, setSelected] = useState<PartingShotLineId | null>(null);
+  // The line can't be taken back or changed once it is on its way.
+  const isLocked = isSending || isQueued;
   const opponentShot = shots.find((shot) => shot.playerId !== home.id);
   const titleRef = useRef<AccessibilityTargetRef | null>(null);
   const cancelRef = useRef<AccessibilityTargetRef | null>(null);
@@ -554,9 +569,9 @@ export function PartingShotSheet({
               <Pressable
                 accessibilityLabel={line.text}
                 accessibilityRole="radio"
-                accessibilityState={{ checked: isSelected, disabled: isSending }}
+                accessibilityState={{ checked: isSelected, disabled: isLocked }}
                 aria-checked={isSelected}
-                disabled={isSending}
+                disabled={isLocked}
                 key={line.id}
                 onPress={() => setSelected(line.id)}
                 style={({ pressed }) => [
@@ -589,15 +604,15 @@ export function PartingShotSheet({
             );
           })}
         </View>
-        {failed && (
+        {(failed || isQueued) && (
           <Text
             accessibilityLiveRegion="polite"
             maxFontSizeMultiplier={maxFontSizeMultiplier}
             role="alert"
             style={[styles.sendError, { fontSize: small(unit, 12) }]}
-            testID="parting-shot-error"
+            testID={isQueued ? 'parting-shot-queued' : 'parting-shot-error'}
           >
-            That didn&apos;t send. Try again.
+            {isQueued ? 'Bad connection. Still trying to send it.' : "That didn't send. Try again."}
           </Text>
         )}
         <View style={[styles.sheetActions, { gap: unit(8), marginTop: unit(4) }]}>
@@ -617,26 +632,26 @@ export function PartingShotSheet({
               maxFontSizeMultiplier={maxFontSizeMultiplier}
               style={[styles.sheetCancelText, { fontSize: unit(16) }]}
             >
-              Cancel
+              {isLocked ? 'Close' : 'Cancel'}
             </Text>
           </Pressable>
           <Pressable
             accessibilityLabel={selected ? `Send: ${getPartingShotText(selected)}` : 'Send. Pick a line first.'}
             accessibilityRole="button"
-            accessibilityState={{ disabled: !selected || isSending }}
-            disabled={!selected || isSending}
+            accessibilityState={{ disabled: !selected || isLocked }}
+            disabled={!selected || isLocked}
             onPress={() => selected && onSend(selected)}
             style={({ pressed }) => [
               styles.sheetButton,
               styles.sheetSend,
               { borderRadius: unit(10), minHeight: Math.max(44, unit(48)) },
-              (!selected || isSending) && styles.disabled,
+              (!selected || isLocked) && styles.disabled,
               pressed && styles.pressed,
             ]}
             testID="parting-shot-send"
           >
             <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.sheetSendText, { fontSize: unit(16) }]}>
-              {isSending ? 'Sending…' : 'Send'}
+              {isLocked ? 'Sending…' : 'Send'}
             </Text>
           </Pressable>
         </View>

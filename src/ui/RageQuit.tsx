@@ -1,13 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  AccessibilityInfo,
-  Animated,
-  Modal,
-  Platform,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { AccessibilityInfo, Animated, Modal, Platform, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { maxSaltLevel } from '../../shared/rageQuit';
 import { focusAccessibilityTarget, type AccessibilityTargetRef } from './accessibilityFocus';
@@ -73,9 +65,7 @@ export function RageQuitDialog({
   useEffect(() => {
     let isActive = true;
     const subscription =
-      Platform.OS === 'web'
-        ? null
-        : AccessibilityInfo.addEventListener('screenReaderChanged', setIsScreenReaderOn);
+      Platform.OS === 'web' ? null : AccessibilityInfo.addEventListener('screenReaderChanged', setIsScreenReaderOn);
     if (subscription) {
       void AccessibilityInfo.isScreenReaderEnabled().then((enabled) => {
         if (isActive) setIsScreenReaderOn(enabled);
@@ -213,16 +203,25 @@ const shakeRotate = { inputRange: [-20, 20], outputRange: ['-1.5deg', '1.5deg'] 
 // Public shame: one shaker beside a name for each rage quit in the last 24
 // hours, up to three, overlapped so long names keep their room. Nothing shows
 // at level 0.
-export function SaltBadge({ level, size = 14 }: { level: number; size?: number }) {
-  const shakers = Math.min(Math.max(Math.floor(level), 0), maxSaltLevel);
+export function describeSalt(level: number) {
+  const shakers = countShakers(level);
   if (shakers === 0) return null;
+  return shakers === 1
+    ? 'Rage quit in the last 24 hours'
+    : `Rage quit ${shakers}${shakers === maxSaltLevel ? ' or more' : ''} times in the last 24 hours`;
+}
+
+function countShakers(level: number) {
+  return Math.min(Math.max(Math.floor(level), 0), maxSaltLevel);
+}
+
+export function SaltBadge({ level, size = 14 }: { level: number; size?: number }) {
+  const shakers = countShakers(level);
+  const label = describeSalt(level);
+  if (!label) return null;
   return (
     <View
-      accessibilityLabel={
-        shakers === 1
-          ? 'Rage quit in the last 24 hours'
-          : `Rage quit ${shakers}${shakers === maxSaltLevel ? ' or more' : ''} times in the last 24 hours`
-      }
+      accessibilityLabel={label}
       accessibilityRole="image"
       accessible
       style={[

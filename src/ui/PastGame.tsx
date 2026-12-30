@@ -17,12 +17,14 @@ import { describeGameResult } from '../game/gameResult';
 import { buildTrashTalk } from '../game/trashTalk';
 import { type RecapProfile, type RemoteGameRecap } from '../multiplayer/gameRecap';
 import { useGameRecap } from '../multiplayer/useGameRecap';
+import { useSaltLevels } from '../multiplayer/useSaltLevels';
 import { CategoryTileFace, lowerCategories, upperCategories } from './CategoryTile';
 import { describeRatingChange, RatingChange, RecapTape, TrashTalkLog } from './GameRecap';
 import { createGameLayout, gameDesignWidth, gameMinimumContentHeight } from './gameLayout';
 import { GameLayoutContext } from './gameLayoutContext';
 import { PlayerAvatar } from './PlayerAvatar';
 import { Pressable } from './Pressable';
+import { describeSalt, SaltBadge } from './RageQuit';
 
 const maxFontSizeMultiplier = 1.2;
 const black = 'Inter_900Black';
@@ -60,6 +62,7 @@ export function PastGameView({
   viewerId: string | null;
 }) {
   const { failed, recap, retry } = useGameRecap(gameId, updatedAt);
+  const saltLevels = useSaltLevels(recap?.game.players.map((player) => player.id) ?? [], Boolean(recap));
   const [ownTab, setOwnTab] = useState<PastGameTab>('scorecard');
   const tab = shownTab ?? ownTab;
   const setTab = (next: PastGameTab) => {
@@ -127,6 +130,7 @@ export function PastGameView({
         onOpenPlayer={onOpenPlayer}
         opponent={opponent}
         recap={recap}
+        saltLevels={saltLevels}
         viewerPlayed={viewerPlayed}
       />
       <View accessibilityLabel="Game recap sections" accessibilityRole="tablist" style={styles.tabs}>
@@ -215,6 +219,7 @@ function Matchup({
   onOpenPlayer,
   opponent,
   recap,
+  saltLevels,
   viewerPlayed,
 }: {
   completedAt: string | null;
@@ -223,6 +228,7 @@ function Matchup({
   onOpenPlayer?: (profile: RecapProfile) => void;
   opponent: Player;
   recap: RemoteGameRecap;
+  saltLevels: Map<string, number>;
   viewerPlayed: boolean;
 }) {
   const winnerId = getWinnerId(game);
@@ -235,12 +241,20 @@ function Matchup({
           const fullName = profile?.name ?? player.name;
           const name = viewerPlayed && player.id === home.id ? 'You' : fullName;
           const won = winnerId === player.id;
+          const saltLevel = saltLevels.get(player.id) ?? 0;
           const content = (
             <>
               <PlayerAvatar avatarUrl={profile?.avatarUrl ?? null} name={fullName} size={56} />
-              <Text maxFontSizeMultiplier={maxFontSizeMultiplier} numberOfLines={2} style={styles.sideName}>
-                {name}
-              </Text>
+              <View style={styles.sideNameRow}>
+                <Text
+                  maxFontSizeMultiplier={maxFontSizeMultiplier}
+                  numberOfLines={2}
+                  style={[styles.sideName, styles.sideNameText]}
+                >
+                  {name}
+                </Text>
+                <SaltBadge level={saltLevel} size={12} />
+              </View>
               <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.sideScore, won && styles.winnerText]}>
                 {totalScore(player.scorecard)}
               </Text>
@@ -256,6 +270,7 @@ function Matchup({
               }
               accessibilityLabel={[
                 `${name}, ${totalScore(player.scorecard)} points`,
+                describeSalt(saltLevel),
                 describeRatingChange(recap.results[player.id]),
               ]
                 .filter(Boolean)
@@ -659,6 +674,15 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 4,
     minHeight: 44,
+  },
+  sideNameRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 4,
+    maxWidth: '100%',
+  },
+  sideNameText: {
+    flexShrink: 1,
   },
   sideName: {
     color: '#FFF3C2',
