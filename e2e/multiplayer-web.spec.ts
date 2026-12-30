@@ -1723,7 +1723,7 @@ test('player avatars open separate overall stats pages', async ({ browser }) => 
   await expect(playerStatsPage).toBeVisible();
   await expect(alicePage.getByTestId('player-stats-name')).toHaveText(bob.displayName);
   await expect(alicePage.getByTestId('player-stats-avatar-image')).toBeVisible();
-  await expect(playerStatsPage.getByText('165')).toBeVisible();
+  await expect(playerStatsPage.getByText('165', { exact: true })).toBeVisible();
   await expectNoSeriousAccessibilityViolations(alicePage);
 
   await alicePage.context().close();
@@ -1788,7 +1788,7 @@ test('Hall of Suckers opens the same player profile with head-to-head stats', as
 
   await alicePage.getByTestId('player-section-headToHead').click();
   await expect(playerStatsPage.getByTestId('head-to-head-stats-comparison').getByText('Your Record')).toBeVisible();
-  await expect(playerStatsPage.getByTestId('head-to-head-stats-comparison').getByText('210')).toBeVisible();
+  await expect(playerStatsPage.getByTestId('head-to-head-stats-comparison').getByText('210', { exact: true })).toBeVisible();
 
   await alicePage.getByTestId('player-stats-back-button').click();
   await expect(playerStatsPage).toHaveCount(0);
