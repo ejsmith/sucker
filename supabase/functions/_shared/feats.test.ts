@@ -89,6 +89,11 @@ Deno.test('Bought It needs five of a kind on the Extra Roll your last token boug
   // Punches are paid from the same tokens.
   assertEquals(boughtIt([punch('player', { landed: false, tokenCost: 3 }), ...chase(7)]), true);
   assertEquals(boughtIt([punch('player', { landed: false, tokenCost: 3 }), ...chase(6)]), false);
+  // So are Mulligans, at the price each one recorded, or 3 before prices were.
+  const mulligan = (payload?: unknown): SuckerStatAction => ({ action_type: 'mulligan', actor_id: 'player', payload });
+  assertEquals(boughtIt([mulligan({ tokenCost: 2 }), ...chase(8)]), true);
+  assertEquals(boughtIt([mulligan({ tokenCost: 2 }), ...chase(7)]), false);
+  assertEquals(boughtIt([mulligan(), ...chase(7)]), true);
   // Being broke is not enough: the Sucker has to come on the roll it bought.
   const broke = [...chase(10), scored('player')];
   assertEquals(boughtIt([...chase(10).slice(0, -1), miss, scored('player'), sucker]), false);
