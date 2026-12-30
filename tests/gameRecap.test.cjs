@@ -170,6 +170,25 @@ test('Suckers scored counts a 50 in the Sucker box and each extra bonus, not Suc
   assert.equal(waster.moments.suckersScored, 0);
 });
 
+test('games with the retired Sucker Blocker count only what stood', () => {
+  const [alice, bob] = buildGameRecap({
+    actions: [
+      { action_type: 'sucker_punch', actor_id: 'alice', payload: { landed: true, turnId: 't1' } },
+      { action_type: 'sucker_punch', actor_id: 'alice', payload: { landed: true, turnId: 't2' } },
+    ],
+    players: [
+      players[0],
+      // The bonus box was wiped, but its mark stayed.
+      { ...players[1], scorecard: { ...players[1].scorecard, fours: 0 }, suckerBonusCategories: ['fours'] },
+    ],
+    // The blocker saved the 50, so the 21 is the biggest hit.
+    turns: [turn('t1', 1, 'bob', 'sucker', 50, 'blocked'), turn('t2', 2, 'bob', 'chance', 21, 'punched')],
+  }).players;
+
+  assert.deepEqual(alice.punches.biggestHit, { category: 'chance', score: 21 });
+  assert.equal(bob.moments.suckersScored, 0);
+});
+
 test('lead changes and the biggest lead are measured at the end of each round', () => {
   const recap = buildGameRecap({
     actions: [],
@@ -275,7 +294,7 @@ test('punch tokens come from the punches alone, old and new', () => {
       { action_type: 'sucker_blocker', actor_id: 'alice', payload: {} },
     ],
     players,
-    turns: [turn('t2', 2, 'bob', 'sucker', 50), turn('t3', 3, 'bob', 'chance', 21)],
+    turns: [turn('t2', 2, 'bob', 'sucker', 50, 'punched'), turn('t3', 3, 'bob', 'chance', 21, 'punched')],
   }).players;
 
   assert.deepEqual(alice.punches, {

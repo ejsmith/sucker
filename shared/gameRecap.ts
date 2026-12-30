@@ -1,5 +1,6 @@
 import {
   createEmptyScorecard,
+  extraSuckerBonusPoints,
   getTurnSpendTokens,
   suckerTokenCosts,
   toDice,
@@ -103,7 +104,8 @@ export function buildGameRecap({
               // Older punches name their target as turnId.
               const targetId = payloadValue(action.payload, 'targetTurnId') ?? payloadValue(action.payload, 'turnId');
               const turn = turnsById.get(String(targetId));
-              return turn ? [turn] : [];
+              // A Sucker Blocker, in old games, saved the turn after the punch landed.
+              return turn?.status === 'punched' ? [turn] : [];
             }),
           ),
           counterpunchesLanded: landed.filter((action) => payloadValue(action.payload, 'isCounterPunch') === true)
@@ -114,7 +116,7 @@ export function buildGameRecap({
         moments: {
           bestTurn: highestBox(effectiveTurns.filter((turn) => turn.player_id === player.id)),
           suckerDeals,
-          suckersScored: (player.scorecard.sucker === 50 ? 1 : 0) + (player.suckerBonusCategories ?? []).length,
+          suckersScored: countSuckersScored(player),
         },
         tokens: {
           extraRolls,
@@ -127,6 +129,13 @@ export function buildGameRecap({
       };
     }),
   };
+}
+
+// A Sucker Blocker, in old games, could wipe a box and leave it marked as
+// holding a bonus. A box that holds one is always worth at least the bonus.
+function countSuckersScored({ scorecard, suckerBonusCategories = [] }: Player) {
+  const bonuses = suckerBonusCategories.filter((category) => (scorecard[category] ?? 0) >= extraSuckerBonusPoints);
+  return (scorecard.sucker === 50 ? 1 : 0) + bonuses.length;
 }
 
 // Scores are compared only at the end of a round, when both players have
