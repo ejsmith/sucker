@@ -20,7 +20,6 @@ import {
   toGameState,
   toHeldDice,
 } from '../game';
-import { calculateSuckerActionStats, type SuckerStatAction } from '../../shared/stats';
 import { reportError, reportWarning } from '../monitoring/exceptionless';
 import { actionRequestStatus, slowActionDelayMs } from '../network/actionRequestStatus';
 import { buildSlowActionReport, toActionAttempt, type ActionAttempt } from '../network/slowActionReport';
@@ -36,6 +35,7 @@ import { subscribeToPrivateTopic, type RealtimeStatus } from './sharedRealtime';
 import { getTurnTauntScenario, isTauntId, type TauntId } from '../../shared/taunts';
 import { jabCooldownMs } from './jab';
 import { rageQuitSaltDurationMs, type RageQuitReplyId } from '../../shared/rageQuit';
+import type { PartingShotLineId } from '../../shared/partingShots';
 
 type GameRow = Database['public']['Tables']['games']['Row'];
 type TurnRow = Database['public']['Tables']['turns']['Row'];
@@ -106,18 +106,9 @@ export async function listMyGames() {
   const currentPlayerIds = [
     ...new Set(data.flatMap((game) => (game.current_player_id ? [game.current_player_id] : []))),
   ];
-  const completedGameIds = completedGames.map((game) => game.id);
-  const [lastNudges, suckerTokensSpent] = await Promise.all([
-    loadLastNudges(session.user.id, currentPlayerIds),
-    loadSuckerTokensSpent(completedGameIds),
-  ]);
+  const lastNudges = await loadLastNudges(session.user.id, currentPlayerIds);
   return data.map((game) =>
-    toRemoteGameRow(
-      game,
-      lastNudges.get(game.current_player_id ?? '') ?? null,
-      suckerTokensSpent.get(game.id) ?? {},
-      unseenGameIds.has(game.id),
-    ),
+    toRemoteGameRow(game, lastNudges.get(game.current_player_id ?? '') ?? null, unseenGameIds.has(game.id)),
   );
 }
 
@@ -667,6 +658,10 @@ export async function replyToRemoteRageQuit(gameId: string, replyId: RageQuitRep
   return applyMultiplayerAction({ gameId, replyId, type: 'rage_quit_reply' });
 }
 
+export async function sendRemotePartingShot(gameId: string, lineId: PartingShotLineId) {
+  return applyMultiplayerAction({ gameId, lineId, type: 'parting_shot' });
+}
+
 // Latest rage quit within the public salt window, keyed by player id.
 export async function getRecentRageQuits(profileIds: string[], now = Date.now()) {
   const ids = [...new Set(profileIds)].filter(Boolean);
@@ -835,12 +830,7 @@ async function loadLastNudges(actorId: string, recipientIds: string[]) {
 
 // Only the game list knows whether a result is unseen. Rows loaded for an open
 // game leave it undefined, and the list keeps its own value until it refreshes.
-function toRemoteGameRow(
-  row: GameRow,
-  lastNudgedAt: string | null = null,
-  suckerTokensSpent: Record<string, number> = {},
-  hasUnseenResult?: boolean,
-) {
+function toRemoteGameRow(row: GameRow, lastNudgedAt: string | null = null, hasUnseenResult?: boolean) {
   return {
     completed_at: row.completed_at,
     created_at: row.created_at,
@@ -853,58 +843,10 @@ function toRemoteGameRow(
     last_nudged_at: lastNudgedAt,
     state: toGameState(row.state),
     status: row.status,
-    sucker_tokens_spent: suckerTokensSpent,
     turn_started_at: row.turn_started_at,
     updated_at: row.updated_at,
     winner_id: row.winner_id,
   };
-}
-
-// A finished game's token spending never changes, and the list refreshes on
-// every game change and every 15 seconds. Read each game's actions once.
-const completedGameTokensSpent = new Map<string, Record<string, number>>();
-
-async function loadSuckerTokensSpent(gameIds: string[]) {
-  const spentByGame = new Map<string, Record<string, number>>();
-  const missingGameIds: string[] = [];
-  for (const gameId of gameIds) {
-    const cached = completedGameTokensSpent.get(gameId);
-    if (cached) spentByGame.set(gameId, cached);
-    else missingGameIds.push(gameId);
-  }
-  if (missingGameIds.length === 0) {
-    return spentByGame;
-  }
-
-  const { data, error } = await supabase
-    .from('turn_actions')
-    .select('action_type, actor_id, game_id, payload')
-    .in('game_id', missingGameIds)
-    .in('action_type', ['extra_roll', 'mulligan', 'sucker_punch', 'sucker_blocker'])
-    .order('created_at', { ascending: true });
-
-  if (error) {
-    throw error;
-  }
-
-  const actionsByGame = new Map<string, SuckerStatAction[]>();
-  for (const action of data ?? []) {
-    const actions = actionsByGame.get(action.game_id) ?? [];
-    actions.push(action as SuckerStatAction);
-    actionsByGame.set(action.game_id, actions);
-  }
-
-  for (const gameId of missingGameIds) {
-    const actions = actionsByGame.get(gameId) ?? [];
-    const playerIds = new Set(actions.map((action) => action.actor_id));
-    const spent = Object.fromEntries(
-      [...playerIds].map((playerId) => [playerId, calculateSuckerActionStats(actions, playerId).sucker_tokens_spent]),
-    );
-    completedGameTokensSpent.set(gameId, spent);
-    spentByGame.set(gameId, spent);
-  }
-
-  return spentByGame;
 }
 
 function toRemoteTurnRow(row: TurnRow): RemoteTurnRow {
@@ -919,6 +861,12 @@ function toRemoteTurnRow(row: TurnRow): RemoteTurnRow {
     player_id: row.player_id,
     roll_count: row.roll_count,
     score: row.score,
+    // A turn that never rolled can only have been a Sucker Deal.
+    scratched: row.scratched === true || row.roll_count === 0,
+    spend:
+      row.extra_rolls == null || row.mulligans == null
+        ? null
+        : { extraRolls: row.extra_rolls, mulligans: row.mulligans },
     status: row.status,
     turn_index: row.turn_index,
   };

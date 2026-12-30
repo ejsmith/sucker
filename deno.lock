@@ -1,9 +1,47 @@
 {
   "version": "5",
   "specifiers": {
+    "jsr:@db/postgres@0.19.5": "0.19.5",
+    "jsr:@std/bytes@^1.0.5": "1.0.6",
+    "jsr:@std/crypto@^1.0.4": "1.1.0",
+    "jsr:@std/encoding@^1.0.9": "1.0.11",
+    "jsr:@std/fmt@^1.0.6": "1.0.10",
+    "jsr:@std/internal@^1.0.14": "1.0.14",
+    "jsr:@std/path@^1.0.8": "1.1.6",
     "jsr:@supabase/supabase-js@2": "2.110.1"
   },
   "jsr": {
+    "@db/postgres@0.19.5": {
+      "integrity": "afdbe608bd066cda2ee5dba37c416d332098b9238c51aec223331108e281954c",
+      "dependencies": [
+        "jsr:@std/bytes",
+        "jsr:@std/crypto",
+        "jsr:@std/encoding",
+        "jsr:@std/fmt",
+        "jsr:@std/path"
+      ]
+    },
+    "@std/bytes@1.0.6": {
+      "integrity": "f6ac6adbd8ccd99314045f5703e23af0a68d7f7e58364b47d2c7f408aeb5820a"
+    },
+    "@std/crypto@1.1.0": {
+      "integrity": "b8d6d0a6377a32b213af2661ed7bf1062d94feac0c57def5526a8e74a95c3ec8"
+    },
+    "@std/encoding@1.0.11": {
+      "integrity": "e7cef2f0b3153bccc17431e7c864a1de03a4b6d9647389c43e08aaa775d37385"
+    },
+    "@std/fmt@1.0.10": {
+      "integrity": "90dfba288802ac6de82fb31d0917eb9e4450b9925b954d5e51fc29ac07419db5"
+    },
+    "@std/internal@1.0.14": {
+      "integrity": "291516b3d4c35024d6ffbc0a9df5bf4c64116e05b50012cf846710152d2ffdf7"
+    },
+    "@std/path@1.1.6": {
+      "integrity": "c68485c2a4dfbb5ae3cc74fae4e8c4e5d874cf8a8ed12927917235c758b46cbe",
+      "dependencies": [
+        "jsr:@std/internal"
+      ]
+    },
     "@supabase/supabase-js@2.110.1": {
       "integrity": "2d28e53e105c7686fa563980fca398f6c0d37aaf30ac1beb32b2407bb9e36862"
     }
@@ -12,6 +50,9 @@
     "packageJson": {
       "dependencies": [
         "npm:@axe-core/playwright@^4.13.0",
+        "npm:@babel/core@^7.29.13",
+        "npm:@babel/plugin-syntax-jsx@^7.29.7",
+        "npm:@babel/preset-typescript@^7.29.7",
         "npm:@exceptionless/react-native@^3.2.1",
         "npm:@expo-google-fonts/inter@~0.4.2",
         "npm:@expo/metro-runtime@~57.0.17",
@@ -30,22 +71,22 @@
         "npm:expo-application@~57.0.3",
         "npm:expo-constants@~57.0.22",
         "npm:expo-crypto@~57.0.4",
-        "npm:expo-dev-client@~57.0.21",
+        "npm:expo-dev-client@~57.0.22",
         "npm:expo-device@~57.0.2",
         "npm:expo-doctor@^1.21.4",
         "npm:expo-font@~57.0.4",
-        "npm:expo-image-manipulator@~57.0.22",
-        "npm:expo-image-picker@~57.0.21",
+        "npm:expo-image-manipulator@~57.0.23",
+        "npm:expo-image-picker@~57.0.22",
         "npm:expo-image@~57.0.5",
         "npm:expo-linking@~57.0.14",
-        "npm:expo-notifications@~57.0.25",
-        "npm:expo-router@~57.0.31",
+        "npm:expo-notifications@~57.0.26",
+        "npm:expo-router@~57.0.32",
         "npm:expo-secure-store@~57.0.4",
-        "npm:expo-splash-screen@~57.0.11",
+        "npm:expo-splash-screen@~57.0.12",
         "npm:expo-status-bar@~57.0.1",
         "npm:expo-system-ui@~57.0.4",
-        "npm:expo-updates@~57.0.28",
-        "npm:expo@~57.0.33",
+        "npm:expo-updates@~57.0.29",
+        "npm:expo@~57.0.34",
         "npm:prettier@^3.9.10",
         "npm:react-dom@19.2.3",
         "npm:react-native-pulsar@1.7.0",

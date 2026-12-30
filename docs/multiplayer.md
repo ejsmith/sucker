@@ -149,6 +149,8 @@ Unseen results (`20261018120000_keep_finished_games_until_seen.sql`) follow the 
 
 Declining, cancelling and blocking (`20261203140000_add_player_blocks.sql`, `20261203150000_add_games_from_invite.sql`) follow the same order: migrations, then `game-action`, then the client. The function checks `player_blocks` before `create_game`, `rematch_game` and `accept_invite`, and sets `games.from_invite` on `create_invite`, so both fail until the migrations run. The second migration backfills `from_invite` on unfinished invite games without touching `updated_at` or broadcasting, so the player who joined one can't decline it. The new `cancel_game` action deletes an unanswered game (see `shared/gameCancellation.ts`) and pushes "Game declined" to the starter. Older binaries keep working; they only see the game disappear from their list.
 
+End-game recap (`20261207120000_add_end_game_recap.sql`, `20261207130000_add_wrong_box_defeat.sql`) follows the same order: migrations, then `game-action` right after, then the client. Merging to main publishes the web client, so deploy both before merging. The function writes `turns.extra_rolls`, `turns.mulligans` and `turns.scratched`, so every score and scratch fails until the columns exist. The previous function keeps working after the migrations, but turns it finishes in between miss their Sucker Deal mark and the Wrong Box defeat. Once the function is out, run the first migration's `update public.turns … set scratched = true` statement and the whole second migration again; both are safe to repeat. Older binaries ignore the new fields, hide Wrong Box and never offer a last word.
+
 ## Multiplayer Validation
 
 Fast local gate for ordinary changes:

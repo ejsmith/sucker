@@ -1,4 +1,3 @@
-import type { Scorecard } from '../game';
 import type { Database } from '../../shared/database.types';
 import { getSafeAvatarUrl } from './profiles';
 import { getCurrentSession } from './auth';
@@ -22,9 +21,6 @@ export type ProfileRecentGamePlayer = {
   id: string;
   name: string;
   score: number;
-  scorecard: Scorecard;
-  suckerTokens: number;
-  suckerTokensSpent: number;
 };
 
 export type AllTimeOpponentRecord = {
@@ -106,9 +102,6 @@ function toProfileRecentGamePlayer(row: ProfileRecentGameRow, side: 'opponent' |
     id,
     name: row[`${side}_name`],
     score: row[`${side}_score`],
-    scorecard: row[`${side}_scorecard`] as Scorecard,
-    suckerTokens: row[`${side}_sucker_tokens`],
-    suckerTokensSpent: row[`${side}_sucker_tokens_spent`],
   };
 }
 

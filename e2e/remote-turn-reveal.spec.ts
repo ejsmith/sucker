@@ -34,7 +34,6 @@ for (const scenario of ['refresh-during-check', 'hung-check'] as const) {
       last_turn_id: turnId,
       last_nudged_at: null,
       winner_id: null,
-      sucker_tokens_spent: {},
     };
     const opponentTurn = {
       id: turnId,

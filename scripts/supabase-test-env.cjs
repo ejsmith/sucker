@@ -109,6 +109,10 @@ function buildLocalTestEnv(statusEnv = readSupabaseStatusEnv()) {
     SUCKER_E2E_SUCKER_PUNCH_ROLL: '50',
     // Local-only stand-in for the hosted sweep secret kept in Vault.
     INACTIVITY_SWEEP_SECRET: 'local-inactivity-sweep-secret',
+    // CI moves the database off its configured port; tests that run SQL
+    // directly read it here.
+    SUCKER_TEST_DB_URL:
+      statusEnv.DB_URL || `postgresql://postgres:postgres@127.0.0.1:${stack.supabasePorts.db}/postgres`,
     E2E_BASE_URL: process.env.E2E_BASE_URL || `http://127.0.0.1:${stack.e2eWebPort}`,
   };
 }

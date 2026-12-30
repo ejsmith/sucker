@@ -826,6 +826,8 @@ test('two players can create an invite and play turns through the web UI', async
 
   await completeGameForScreenshot(gameId, bob.id);
   await expect(bobPage.getByTestId('game-over-overlay')).toBeVisible();
+  await expect(bobPage.getByTestId('game-recap-highlights')).toBeVisible();
+  await expect(bobPage.getByTestId('game-recap-loading')).toHaveCount(0);
   await expect(bobPage.getByTestId('game-over-panel')).toHaveScreenshot('game-over.png', {
     mask: [bobPage.getByTestId('game-over-home-score'), bobPage.getByTestId('game-over-opponent-score')],
     maxDiffPixelRatio: 0.12,
@@ -847,7 +849,7 @@ test('long player names stay inside the game summary dialog', async ({ browser }
 
     const panel = alicePage.getByTestId('game-over-panel');
     await expect(panel).toBeVisible();
-    await expect(alicePage.getByTestId('game-over-title')).toContainText(longName);
+    await expect(alicePage.getByTestId('game-over-title')).toHaveText(/^(You (won|lost) by \d+[!.]|Tie game!)$/);
     await expect(alicePage.getByTestId('game-over-opponent-name')).toHaveText(longName);
 
     const overflow = await panel.evaluate((node) => ({
@@ -1721,7 +1723,7 @@ test('player avatars open separate overall stats pages', async ({ browser }) => 
   await expect(playerStatsPage).toBeVisible();
   await expect(alicePage.getByTestId('player-stats-name')).toHaveText(bob.displayName);
   await expect(alicePage.getByTestId('player-stats-avatar-image')).toBeVisible();
-  await expect(playerStatsPage.getByText('165')).toBeVisible();
+  await expect(playerStatsPage.getByText('165', { exact: true })).toBeVisible();
   await expectNoSeriousAccessibilityViolations(alicePage);
 
   await alicePage.context().close();
@@ -1786,7 +1788,9 @@ test('Hall of Suckers opens the same player profile with head-to-head stats', as
 
   await alicePage.getByTestId('player-section-headToHead').click();
   await expect(playerStatsPage.getByTestId('head-to-head-stats-comparison').getByText('Your Record')).toBeVisible();
-  await expect(playerStatsPage.getByTestId('head-to-head-stats-comparison').getByText('210')).toBeVisible();
+  await expect(
+    playerStatsPage.getByTestId('head-to-head-stats-comparison').getByText('210', { exact: true }),
+  ).toBeVisible();
 
   await alicePage.getByTestId('player-stats-back-button').click();
   await expect(playerStatsPage).toHaveCount(0);

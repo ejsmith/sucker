@@ -46,7 +46,6 @@ for (const scenario of [
         last_turn_id: null,
         last_nudged_at: null,
         winner_id: null,
-        sucker_tokens_spent: {},
       };
       const accessToken =
         [

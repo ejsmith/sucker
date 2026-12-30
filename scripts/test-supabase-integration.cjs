@@ -84,6 +84,8 @@ async function main() {
         `--env-file=${envFilePath}`,
         '--allow-env',
         '--allow-net',
+        // The Wrong Box backfill test runs that migration's SQL.
+        '--allow-read=supabase/migrations',
         'supabase/tests/game-action.integration.test.ts',
       ],
       { env, stdio: 'inherit' },
