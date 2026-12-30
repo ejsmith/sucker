@@ -18,7 +18,11 @@ with replayed as (
     10 + sum(
       case action.action_type
         when 'extra_roll' then -1
-        when 'mulligan' then -3
+        -- Mulligans without a recorded price cost 3.
+        when 'mulligan' then -case
+          when action.payload ->> 'tokenCost' in ('1', '2', '3') then (action.payload ->> 'tokenCost')::integer
+          else 3
+        end
         when 'sucker_blocker' then -3
         when 'scratch_category' then 1
         when 'sucker_punch' then -case

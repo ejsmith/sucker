@@ -2038,15 +2038,17 @@ Deno.test('tightening the common feats keeps only the awards the new rules give'
   const straight = { dice: [6, 2, 4, 3, 5] };
   const sucker = { dice: [5, 5, 5, 5, 5] };
   // Two first-roll straights and a Sucker bought with the last token for
-  // Alice. Bob has one straight and a token to spare.
+  // Alice. Bob has one straight and, after a 2-token Mulligan, a token to
+  // spare.
   for (const [user, straights, extraRolls] of [
     [alice, 2, 10],
-    [bob, 1, 9],
+    [bob, 1, 7],
   ] as const) {
     for (let turn = 0; turn < straights; turn += 1) {
       add(user, 'roll', straight);
       add(user, 'score_category', { category: 'largeStraight' });
     }
+    if (user === bob) add(user, 'mulligan', { tokenCost: 2 });
     for (let count = 0; count < 4; count += 1) add(user, 'roll', miss);
     for (let count = 1; count <= extraRolls; count += 1) {
       add(user, 'extra_roll');
