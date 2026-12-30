@@ -2466,6 +2466,22 @@ Deno.test('a blocked player keeps their last word but cannot bring the game back
   assertEquals((await loadUnseenResults(bob)).includes(seen), true);
 });
 
+Deno.test('a blocked player keeps their Rage Quit reply but cannot bring the game back', async () => {
+  const [alice, bob] = await createUsers('blocked-rage-reply', ['Alice', 'Bob']);
+  const created = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
+  await scratchAndPass(created.id, alice, bob, 'ones');
+  await scratchAndPass(created.id, bob, alice, 'ones');
+  const quit = (await invokeGameAction(alice, { gameId: created.id, type: 'rage_quit' })).game as GameRow;
+  await markResultSeen(alice, created.id, quit.updated_at);
+  assertNoError((await alice.client.from('player_blocks').insert({ blocked_id: bob.id, blocker_id: alice.id })).error);
+
+  const replied = await invokeGameAction(bob, { gameId: created.id, replyId: 'bye-sucker', type: 'rage_quit_reply' });
+  // Nothing in the response tells Bob he is blocked.
+  assertEquals(replied.notificationProfileIds, [alice.id]);
+  assertEquals((await loadGameRow(created.id)).state.rageQuit, { playerId: alice.id, replyId: 'bye-sucker' });
+  assertEquals((await loadUnseenResults(alice)).includes(created.id), false);
+});
+
 Deno.test("Sucker Spree counts Sucker turns in a row across all of a player's games", async () => {
   const [alice, bob] = await createUsers('sucker-spree', ['Alice', 'Bob']);
   const first = ((await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow)

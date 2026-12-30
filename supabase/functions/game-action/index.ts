@@ -543,8 +543,12 @@ async function sendActionNotifications(admin: DbClient, actorId: string, action:
   if (!game || !profileIds?.length) {
     return;
   }
-  // A last word has one recipient, who may have blocked its sender.
-  if (action.type === 'parting_shot' && (await hasBlocked(admin, profileIds[0], actorId))) {
+  // A last word has one recipient, who may have blocked its sender. The sender
+  // sees the action's response, so the block is only checked here.
+  if (
+    (action.type === 'parting_shot' || action.type === 'rage_quit_reply') &&
+    (await hasBlocked(admin, profileIds[0], actorId))
+  ) {
     return;
   }
 
@@ -2011,19 +2015,35 @@ async function replyToRageQuit(
   const updatedGame = stageGameMove(mutationState, game, {
     state: { ...game.state, rageQuit: { ...rageQuit, replyId } },
   });
-  // The quitter has not seen this yet, so the game goes back into their list.
-  mutationState.plan!.writes.push({
-    table: 'game_players',
-    operation: 'update',
-    data: { result_seen_at: null },
-    match: { game_id: gameId, player_id: rageQuit.playerId },
-  });
+  await stageUnseenResult(admin, mutationState, game, actorId, rageQuit.playerId);
   await insertAction(admin, gameId, actorId, 'rage_quit_reply', { replyId }, mutationState.plan);
   return { game: updatedGame, notificationProfileIds: [rageQuit.playerId] };
 }
 
 // How long an unseen result stays in the games list (get_unseen_game_results).
 const unseenResultMs = 7 * 24 * 60 * 60 * 1000;
+
+// The recipient has not seen a new last word yet, so the game goes back into
+// their list. Someone they blocked can't bring it back: a result they saw stays
+// seen, and one that already left the list unseen counts as seen, since this
+// line restarts its 7 days. The line still shows in the finished game.
+async function stageUnseenResult(
+  admin: DbClient,
+  mutationState: ActionMutationState,
+  game: GameRow,
+  senderId: string,
+  recipientId: string,
+) {
+  const isBlocked = await hasBlocked(admin, recipientId, senderId);
+  const leftList = Date.now() - new Date(game.updated_at).getTime() >= unseenResultMs;
+  if (isBlocked && !leftList) return;
+  mutationState.plan!.writes.push({
+    table: 'game_players',
+    operation: 'update',
+    data: { result_seen_at: isBlocked ? new Date().toISOString() : null },
+    match: { game_id: game.id, player_id: recipientId },
+  });
+}
 
 async function sendPartingShot(
   admin: DbClient,
@@ -2058,23 +2078,8 @@ async function sendPartingShot(
       partingShots: [...(game.state.partingShots ?? []), { lineId, playerId: actorId }],
     },
   });
-  // The recipient has not seen this yet, so the game goes back into their list.
-  // Someone they blocked can't bring it back: a result they saw stays seen, and
-  // one that already left the list unseen counts as seen, since this line
-  // restarts its 7 days. The line still shows in the recap.
-  const isBlocked = await hasBlocked(admin, recipientId, actorId);
-  const leftList = Date.now() - new Date(game.updated_at).getTime() >= unseenResultMs;
-  if (!isBlocked || leftList) {
-    mutationState.plan!.writes.push({
-      table: 'game_players',
-      operation: 'update',
-      data: { result_seen_at: isBlocked ? new Date().toISOString() : null },
-      match: { game_id: gameId, player_id: recipientId },
-    });
-  }
+  await stageUnseenResult(admin, mutationState, game, actorId, recipientId);
   await insertAction(admin, gameId, actorId, 'parting_shot', { lineId }, mutationState.plan);
-  // The sender sees this response, so it can't show the block; the push is
-  // dropped when it is sent.
   return { game: updatedGame, notificationProfileIds: [recipientId] };
 }
 
