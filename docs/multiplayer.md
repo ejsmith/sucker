@@ -151,6 +151,8 @@ Declining, cancelling and blocking (`20261203140000_add_player_blocks.sql`, `202
 
 End-game recap (`20261207120000_add_end_game_recap.sql`, `20261207130000_add_wrong_box_defeat.sql`) follows the same order: migrations, then `game-action` right after, then the client. Merging to main publishes the web client, so deploy both before merging. The function writes `turns.extra_rolls`, `turns.mulligans` and `turns.scratched`, so every score and scratch fails until the columns exist. The previous function keeps working after the migrations, but turns it finishes in between miss their Sucker Deal mark and the Wrong Box defeat. Once the function is out, run the first migration's `update public.turns … set scratched = true` statement and the whole second migration again; both are safe to repeat. Older binaries ignore the new fields, hide Wrong Box and never offer a last word.
 
+The 2-token Mulligan needs no migration: deploy `game-action` first, then the client. In the other order, a player with exactly 2 tokens is offered a Mulligan the old function refuses. Older binaries show 3 and need 3 tokens to use it, but are charged 2.
+
 ## Multiplayer Validation
 
 Fast local gate for ordinary changes:

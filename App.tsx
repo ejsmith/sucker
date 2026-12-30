@@ -3182,7 +3182,7 @@ export function LocalGameScreen({
     if (pendingTurn) {
       clearLocalTurnResponseWindow();
     }
-    recordLocalAction('mulligan', homePlayer.id);
+    recordLocalAction('mulligan', homePlayer.id, { tokenCost: suckerTokenCosts.mulligan });
     setLocalGame(mulliganCurrentTurn(game));
   }
 
@@ -4601,7 +4601,7 @@ export function LocalGameScreen({
                       />
                       <TokenMenuOption
                         cost={suckerTokenCosts.mulligan}
-                        description="Discard this turn and start it over."
+                        description="Start over with 4 fresh rolls."
                         disabled={!canUseMulligan}
                         label="Mulligan"
                         onPress={() => void handleUseMulligan()}

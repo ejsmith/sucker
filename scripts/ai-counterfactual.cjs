@@ -6,6 +6,7 @@ const {
   purchaseExtraRoll,
   scoreCategories,
   scoreCategoryForScorecard,
+  suckerTokenCosts,
   totalScore,
 } = require('../.build/src/game');
 const {
@@ -282,7 +283,11 @@ function canBuyExtraRoll(game) {
 function canUseMulligan(game, trace) {
   const player = game.players[game.currentPlayerIndex];
   return (
-    game.phase !== 'complete' && game.rollNumber > 0 && trace.mulligansUsed === 0 && player && player.suckerTokens >= 3
+    game.phase !== 'complete' &&
+    game.rollNumber > 0 &&
+    trace.mulligansUsed === 0 &&
+    player &&
+    player.suckerTokens >= suckerTokenCosts.mulligan
   );
 }
 

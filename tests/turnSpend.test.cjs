@@ -18,7 +18,7 @@ test('a turn tallies what it bought and the next turn starts clean', () => {
   game = mulliganCurrentTurn(game);
   game = purchaseExtraRoll(game);
   assert.deepEqual(game.turnSpend, { extraRolls: 3, mulligans: 1 });
-  assert.equal(game.players[0].suckerTokens, 4);
+  assert.equal(game.players[0].suckerTokens, 5);
   // The spend survives a save and reload.
   assert.deepEqual(toGameState(JSON.parse(JSON.stringify(game))).turnSpend, { extraRolls: 3, mulligans: 1 });
 
@@ -49,21 +49,21 @@ test('the turn reveal says what the tokens bought, never what they were for', ()
 
   assert.equal(describeTurnSpend(turn('chance', 16, 0, 0)), null);
   assert.equal(describeTurnSpend({ ...turn('chance', 16, 0, 0), spend: null }), null);
-  assert.equal(describeTurnSpend(turn('sucker', 50, 2, 1, [6, 6, 6, 6, 6])), 'Spent 5 tokens and rolled a Sucker!');
+  assert.equal(describeTurnSpend(turn('sucker', 50, 2, 1, [6, 6, 6, 6, 6])), 'Spent 4 tokens and rolled a Sucker!');
   // A Sucker in another box still counts.
   assert.equal(describeTurnSpend(turn('fives', 75, 1, 0, [5, 5, 5, 5, 5])), 'Spent 1 token and rolled a Sucker!');
   assert.equal(describeTurnSpend(turn('sucker', 0, 4, 0)), 'Burned 4 tokens for nothing.');
   assert.equal(describeTurnSpend(turn('largeStraight', 0, 3, 0)), 'Burned 3 tokens for nothing.');
   // A Sucker thrown away for a 0, or a Sucker Deal's leftover dice, is still nothing.
   assert.equal(describeTurnSpend(turn('threes', 0, 2, 0, [2, 2, 2, 2, 2])), 'Burned 2 tokens for nothing.');
-  assert.equal(describeTurnSpend(turn('ones', 0, 0, 1, [1, 1, 1, 1, 1])), 'Burned 3 tokens for nothing.');
-  assert.equal(describeTurnSpend(turn('chance', 28, 2, 1)), 'Spent 5 tokens on 2 Extra Rolls and a Mulligan.');
+  assert.equal(describeTurnSpend(turn('ones', 0, 0, 1, [1, 1, 1, 1, 1])), 'Burned 2 tokens for nothing.');
+  assert.equal(describeTurnSpend(turn('chance', 28, 2, 1)), 'Spent 4 tokens on 2 Extra Rolls and a Mulligan.');
   assert.equal(describeTurnSpend(turn('chance', 28, 1, 0)), 'Spent 1 token on an Extra Roll.');
-  assert.equal(describeTurnSpend(turn('chance', 28, 0, 2)), 'Spent 6 tokens on 2 Mulligans.');
+  assert.equal(describeTurnSpend(turn('chance', 28, 0, 2)), 'Spent 4 tokens on 2 Mulligans.');
   // A Sucker Deal says so, whether it came before rolling or after.
   assert.equal(
     describeTurnSpend({ ...turn('largeStraight', 0, 0, 1), dealt: true, dice: null }),
-    'Burned 3 tokens, then took a Sucker Deal.',
+    'Burned 2 tokens, then took a Sucker Deal.',
   );
   assert.equal(
     describeTurnSpend({ ...turn('largeStraight', 0, 2, 0), dealt: true }),
@@ -85,15 +85,15 @@ test('the recap tells each splurge with its result', () => {
   );
   assert.equal(describeTurnSpend(turn('sucker', 0, 5, 0), 'Bob'), 'Bob burned 5 tokens for a 0 on Sucker.');
   assert.equal(describeTurnSpend(turn('fours', 0, 3, 0), 'Bob'), 'Bob burned 3 tokens for a 0 on Fours.');
-  assert.equal(describeTurnSpend(turn('chance', 28, 2, 1), 'You'), 'You spent 5 tokens for 28 on Chance.');
+  assert.equal(describeTurnSpend(turn('chance', 28, 2, 1), 'You'), 'You spent 4 tokens for 28 on Chance.');
   assert.equal(
     describeTurnSpend({ ...turn('largeStraight', 0, 0, 1), dealt: true, dice: null }, 'Bob'),
-    'Bob burned 3 tokens, then took a Sucker Deal on Large straight.',
+    'Bob burned 2 tokens, then took a Sucker Deal on Large straight.',
   );
   // A punched turn's score was wiped; the line says so.
   assert.equal(
     describeTurnSpend({ ...turn('fullHouse', 25, 0, 1), punched: true }, 'Alice'),
-    'Alice spent 3 tokens for 25 on Full house, then got punched.',
+    'Alice spent 2 tokens for 25 on Full house, then got punched.',
   );
   assert.equal(
     describeTurnSpend({ ...turn('sucker', 50, 2, 0, [6, 6, 6, 6, 6]), punched: true }, 'Alice'),

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type Ref, type RefObject } from 'react';
 import { useIsFocused, useNavigation } from 'expo-router';
 import { BackHandler, Image, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { categoryLabels, suckerTokenCosts, type PartingShot, type Player } from '../game';
+import { categoryLabels, type PartingShot, type Player } from '../game';
 import type { PlayerGameRecap, ScoredBox } from '../../shared/gameRecap';
 import {
   getPartingShotText,
@@ -778,10 +778,7 @@ function getTapeSections(home: PlayerGameRecap, opponent: PlayerGameRecap) {
         { label: 'Spent', values: pair((entry) => entry.tokens.spent) },
         { label: 'Extra Rolls', values: pair((entry) => entry.tokens.extraRolls) },
         {
-          detail: [
-            formatUsed(home.tokens.mulligans / suckerTokenCosts.mulligan),
-            formatUsed(opponent.tokens.mulligans / suckerTokenCosts.mulligan),
-          ],
+          detail: [formatUsed(home.tokens.mulligansUsed), formatUsed(opponent.tokens.mulligansUsed)],
           label: 'Mulligans',
           values: pair((entry) => entry.tokens.mulligans),
         },

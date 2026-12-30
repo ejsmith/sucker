@@ -14,6 +14,8 @@ import {
 import {
   calculateSuckerActionStats,
   getEffectiveStatTurns,
+  legacyMulliganTokenCost,
+  mulliganTokenCost,
   punchTokenCost,
   type SuckerStatAction,
   type SuckerStatTurn,
@@ -54,6 +56,7 @@ export type PlayerGameRecap = {
     extraRolls: number;
     left: number;
     mulligans: number;
+    mulligansUsed: number;
     punches: number;
     spent: number;
     // Points from turns that cost tokens, and what those turns cost. Null
@@ -93,7 +96,9 @@ export function buildGameRecap({
       // Tokens on punches, without the retired Sucker Blocker some old games used.
       const punchTokens = sumPunchTokens(punches);
       const extraRolls = stats.extra_rolls_used * suckerTokenCosts.extraRoll;
-      const mulligans = stats.mulligans_used * suckerTokenCosts.mulligan;
+      const mulliganCosts = own
+        .filter((action) => action.action_type === 'mulligan')
+        .map((action) => mulliganTokenCost(action.payload));
       const suckerDeals = own.filter((action) => action.action_type === 'scratch_category').length;
 
       return {
@@ -121,10 +126,14 @@ export function buildGameRecap({
         tokens: {
           extraRolls,
           left: player.suckerTokens,
-          mulligans,
+          mulligans: sum(mulliganCosts),
+          mulligansUsed: mulliganCosts.length,
           punches: punchTokens,
           spent: stats.sucker_tokens_spent,
-          ...spendOnTurns(turns.filter((turn) => turn.player_id === player.id)),
+          ...spendOnTurns(
+            turns.filter((turn) => turn.player_id === player.id),
+            mulliganCosts,
+          ),
         },
       };
     }),
@@ -191,18 +200,31 @@ function scoreSwings(turns: SuckerStatTurn[], players: Player[]) {
 // A punched turn's tokens bought nothing, so it never scores points bought, and
 // it loses a tie for the biggest splurge. Any turn without a spend record (from
 // before spend was kept, or underway when it shipped) leaves the totals unknown.
-function spendOnTurns(turns: GameRecapTurn[]): Pick<PlayerGameRecap['tokens'], 'biggestSplurge' | 'bought'> {
+// Turns only count their Mulligans; mulliganCosts has each one's price in the
+// order they were bought, so every turn takes the next ones.
+function spendOnTurns(
+  turns: GameRecapTurn[],
+  mulliganCosts: number[],
+): Pick<PlayerGameRecap['tokens'], 'biggestSplurge' | 'bought'> {
   if (
     turns.length === 0 ||
     turns.some((turn) => typeof turn.extra_rolls !== 'number' || typeof turn.mulligans !== 'number')
   ) {
     return { biggestSplurge: null, bought: null };
   }
-  const tracked = turns.flatMap((turn) =>
-    turn.status !== 'mulliganed'
-      ? [{ spend: { extraRolls: turn.extra_rolls ?? 0, mulligans: turn.mulligans ?? 0 }, turn }]
-      : [],
-  );
+  let mulligansSeen = 0;
+  const tracked = [...turns]
+    .sort((left, right) => left.turn_index - right.turn_index)
+    .filter((turn) => turn.status !== 'mulliganed')
+    .map((turn) => {
+      const mulligans = turn.mulligans ?? 0;
+      const costs = Array.from(
+        { length: mulligans },
+        (_, index) => mulliganCosts[mulligansSeen + index] ?? legacyMulliganTokenCost,
+      );
+      mulligansSeen += mulligans;
+      return { spend: { extraRolls: turn.extra_rolls ?? 0, mulligans, mulliganTokens: sum(costs) }, turn };
+    });
 
   const paid = tracked.filter(({ spend }) => getTurnSpendTokens(spend) > 0);
   const biggest = paid.reduce<(typeof paid)[number] | null>((top, entry) => {
@@ -233,6 +255,10 @@ function spendOnTurns(turns: GameRecapTurn[]): Pick<PlayerGameRecap['tokens'], '
 // Recaps saved before the flag can only tell a Sucker Deal that never rolled.
 export function isSuckerDeal(turn: Pick<GameRecapTurn, 'roll_count' | 'scratched'>) {
   return turn.scratched ?? turn.roll_count === 0;
+}
+
+function sum(values: number[]) {
+  return values.reduce((total, value) => total + value, 0);
 }
 
 function sumPunchTokens(punches: SuckerStatAction[]) {

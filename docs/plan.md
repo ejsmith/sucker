@@ -20,7 +20,7 @@
 
 ## Token Abilities
 
-- Mulligan costs 3 tokens and replays the current player's just-completed turn before submission.
+- Mulligan costs 2 tokens and replays the current player's just-completed turn before submission.
 - Sucker Punch costs 3 tokens and targets the opponent's most recently submitted turn before the current player takes their next turn.
 - A Sucker Punch rolls one die for hit chance: 1 = 10%, 2 = 20%, 3 = 30%, 4 = 45%, 5 = 60%, 6 = 75%.
 - A landed punch makes the target replay; a blocked punch keeps the target score and lets the attacker take their normal turn.

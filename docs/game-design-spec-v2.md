@@ -156,7 +156,7 @@ Additional rolls may be chained as long as the player has tokens available.
 
 Mulligan
 
-Cost: 3 Tokens
+Cost: 2 Tokens
 
 Description
 
@@ -169,7 +169,7 @@ Rules
 - Player starts a fresh turn
 - Receives 4 standard rolls again
 - Available at any point during the player's active turn, including before the first roll
-- May be used repeatedly while the player can pay 3 tokens each time
+- May be used repeatedly while the player can pay 2 tokens each time
 - Purchased Extra Rolls are discarded without refund
 
 ⸻
@@ -391,7 +391,7 @@ Details live in docs/end-game-recap.md.
 
 - After a played-out multiplayer game, each player may send one canned last word, picked from four lines dealt for their result (win, loss, or tie). There is no free text and no undo. Forfeited games (rage quit or timeout) get no last words; Rage Quit keeps its single reply.
 - The Game Over panel shows the result and margin, rating changes, highlight feats, and both last words. Recap opens the Tale of the Tape: punches, moments, token spending, feats and defeats, and the game's trash talk.
-- When the opponent's turn cost tokens, the turn reveal adds one factual line about it ("Spent 5 tokens on 2 Extra Rolls and a Mulligan.", "Burned 3 tokens for nothing."). It never guesses what the player was going for.
+- When the opponent's turn cost tokens, the turn reveal adds one factual line about it ("Spent 4 tokens on 2 Extra Rolls and a Mulligan.", "Burned 3 tokens for nothing."). It never guesses what the player was going for.
 - Any finished multiplayer game opens as a Game Recap page from Completed Games, a leaderboard score, or a player's recent games: the matchup, the final scorecard, the Tale of the Tape, and the trash talk. Finished games are visible to every signed-in player; games in progress are not.
 
 ⸻

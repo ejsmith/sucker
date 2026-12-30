@@ -14,6 +14,8 @@ import {
 export const blowoutPointMargin = 75;
 export const comebackPointMargin = 100;
 const retiredSuckerBlockerTokenCost = 3;
+// The price of every Mulligan bought before its cost was kept.
+export const legacyMulliganTokenCost = 3;
 
 export type SuckerStatActionType =
   'extra_roll' | 'roll' | 'mulligan' | 'sucker_punch' | 'sucker_blocker' | 'score_category' | 'scratch_category';
@@ -123,7 +125,7 @@ export function calculateSuckerActionStats(actions: SuckerStatAction[], playerId
           break;
         case 'mulligan':
           stats.mulligans_used += 1;
-          stats.sucker_tokens_spent += suckerTokenCosts.mulligan;
+          stats.sucker_tokens_spent += mulliganTokenCost(action.payload);
           break;
         case 'sucker_blocker':
           stats.sucker_blockers_used += 1;
@@ -287,6 +289,12 @@ export function punchTokenCost(payload: unknown) {
   return actionPayloadValue(payload, 'isCounterPunch') === true
     ? suckerTokenCosts.counterPunch
     : suckerTokenCosts.suckerPunch;
+}
+
+// What a Mulligan cost, as recorded on it.
+export function mulliganTokenCost(payload: unknown) {
+  const tokenCost = actionPayloadValue(payload, 'tokenCost');
+  return typeof tokenCost === 'number' ? tokenCost : legacyMulliganTokenCost;
 }
 
 function actionPayloadValue(payload: unknown, key: string) {

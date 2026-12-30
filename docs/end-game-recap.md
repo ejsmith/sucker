@@ -136,7 +136,8 @@ Every turn records what it cost: `turns.extra_rolls` and `turns.mulligans`
 Rolls when this shipped). `turns.scratched` marks a Sucker Deal, before or
 after rolling; the migration fills it in for older turns from their scratch
 actions. `state.turnSpend` counts purchases during the
-turn and clears when it is scored. Mulliganing a scored turn carries its spend
+turn and clears when it is scored. Each Mulligan's action keeps its price as
+`tokenCost`; ones without it cost 3, the price before it dropped to 2. Mulliganing a scored turn carries its spend
 into the replay, so the mulliganed row is skipped; a punched turn's spend
 bought nothing. While any of a player's turns lacks a spend record, the recap
 leaves out their paid-turn points and priciest turn rather than show part of
@@ -146,7 +147,7 @@ the story. The Punches row counts punches only, not the retired Sucker Blocker.
   the turn cost tokens. It states facts, never what the player was going for:
   "Burned 5 tokens for nothing." (scored 0), "Burned 3 tokens, then took a
   Sucker Deal." (before or after rolling; it names the Deal, which paid a
-  token back), "Spent 5 tokens and rolled a Sucker!", or "Spent 5 tokens on 2
+  token back), "Spent 5 tokens and rolled a Sucker!", or "Spent 4 tokens on 2
   Extra Rolls and a Mulligan."
 - **Tale of the Tape.** Token rows count tokens, with what they paid for under
   them ("2 used", "3 thrown"). **Paid-turn points** are points from turns that
