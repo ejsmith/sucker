@@ -169,9 +169,8 @@ the story. The Punches row counts punches only, not the retired Sucker Blocker.
   writes the new turn columns on every scored turn, so the other order stalls
   every multiplayer game. The old function ignores the new columns, so
   migration-first is safe. Turns scored between the two deploys get
-  `scratched = false`, so once the function is out, run the migration's
-  `update public.turns … set scratched = true` statement again; it is safe to
-  repeat.
+  `scratched = false` and no Wrong Box, so once the function is out, repeat the
+  two backfills as described in `docs/multiplayer.md`.
 - `src/ui/PastGame.tsx` is the Game Recap page; `src/ui/CategoryTile.tsx`
   holds the category tiles it shares with the game screen.
 - `src/game/turnSpend.ts` writes the spend lines for the turn reveal and recap.

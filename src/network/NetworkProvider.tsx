@@ -136,18 +136,17 @@ export function NetworkProvider({ children }: { children: ReactNode }) {
     }
 
     // Resuming often runs before the network is back, and connectivity events
-    // may not follow. Retry moves that are still pending with backoff, and
-    // report only once retrying has not helped.
+    // may not follow. Retry moves that are still pending with backoff until
+    // they expire, and report once when the first retries have not helped.
     const attempt = recoveryRetry.current.attempt;
-    if (attempt < recoveryRetryDelaysMs.length) {
-      recoveryRetry.current.attempt = attempt + 1;
-      if (isMounted.current) {
-        recoveryRetry.current.timer = setTimeout(() => void recoverRef.current(), recoveryRetryDelaysMs[attempt]);
-      }
-      return;
+    recoveryRetry.current.attempt = attempt + 1;
+    if (isMounted.current) {
+      const delayMs = recoveryRetryDelaysMs[Math.min(attempt, recoveryRetryDelaysMs.length - 1)];
+      recoveryRetry.current.timer = setTimeout(() => void recoverRef.current(), delayMs);
     }
-    recoveryRetry.current.attempt = 0;
-    await reportError(failure, { Operation: 'RecoverPendingMultiplayerActions', RecoveryAttempts: attempt + 1 });
+    if (attempt === recoveryRetryDelaysMs.length) {
+      await reportError(failure, { Operation: 'RecoverPendingMultiplayerActions', RecoveryAttempts: attempt + 1 });
+    }
   }, []);
 
   // App resume and connectivity changes often both trigger recovery. Share one

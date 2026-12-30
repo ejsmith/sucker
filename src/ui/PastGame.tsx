@@ -13,6 +13,7 @@ import {
   type Player,
   type ScoreCategory,
 } from '../../shared/game';
+import { holdsSuckerBonus } from '../../shared/gameRecap';
 import { describeGameResult } from '../game/gameResult';
 import { buildTrashTalk } from '../game/trashTalk';
 import { type RecapProfile, type RemoteGameRecap } from '../multiplayer/gameRecap';
@@ -431,7 +432,7 @@ function ScoreRow({
   const format = (value: number | null) => (value === null ? '—' : String(value));
   // A stored score includes its Sucker bonus. Like the game scorecard, show
   // the box's own score with the bonus as a +50 badge beside it.
-  const hasBonus = (player: Player) => player.suckerBonusCategories.includes(category);
+  const hasBonus = (player: Player) => holdsSuckerBonus(player, category);
   const baseScore = (player: Player, score: number | null) =>
     score !== null && hasBonus(player) ? score - extraSuckerBonusPoints : score;
   const describe = (player: Player, score: number | null) =>

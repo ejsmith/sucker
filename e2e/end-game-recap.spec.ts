@@ -163,6 +163,20 @@ test('a last word that loses its connection keeps trying and lands once', async 
   expect(new Set(network.requestIds).size).toBe(1);
 });
 
+test('a last word the app gives up on can be sent again', async ({ page }) => {
+  const network = await serveFinishedGame(page, ['dropped']);
+  await openGame(page);
+  await openSheetAndSend(page);
+  await expect(page.getByTestId('parting-shot-queued')).toBeVisible();
+
+  // The background retry gets through, but the server won't take the line.
+  network.sends = ['rejected', 'sent'];
+  await expect(page.getByTestId('parting-shot-error')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('parting-shot-send').click();
+  await expect(page.getByTestId('parting-shot-sheet')).toHaveCount(0);
+  await expect(page.getByTestId('parting-shots')).toContainText('You');
+});
+
 test('a last word the server turns down can be tried again', async ({ page }) => {
   await serveFinishedGame(page, ['rejected', 'sent']);
   await openGame(page);

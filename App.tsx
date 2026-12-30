@@ -839,8 +839,55 @@ export function RemoteGameScreen({
     refreshRemoteGameRef.current?.invalidate();
     setRemoteGame(nextGame);
     onGameChange(profileId, nextGame);
+    // A move that had already gone through returns the game as it was then, so
+    // catch up on anything the opponent did since.
+    void refreshRemoteGameRef.current?.refresh().catch((refreshError: unknown) => {
+      console.warn('Unable to refresh the game after recovering a move', refreshError);
+    });
     void syncRemoteBadgeCount(profileId);
   }, [consumeRecoveredActions, gameId, isAppActive, onGameChange, profileId, recoveredActions, syncRemoteBadgeCount]);
+
+  // Once the app stops retrying a move without a result (it expired, or the
+  // server turned it down), read the game to see where it stands and unlock it.
+  const isUnresolvedActionRecovered = recoveredActions.some((item) => item.requestId === unresolvedRequestId);
+  useEffect(() => {
+    if (!profileId || !unresolvedRequestId || isUnresolvedActionRecovered || isRecovering || !isAppActive) {
+      return;
+    }
+
+    let isCurrent = true;
+    let cancelRefresh: (() => void) | null = null;
+    hasPendingMultiplayerAction(profileId, unresolvedRequestId).then(
+      (isPending) => {
+        if (!isCurrent || isPending) return;
+        cancelRefresh = startRecoveryRefresh({
+          refresh: async () => {
+            const refresh = refreshRemoteGameRef.current;
+            if (!refresh) throw new Error('Game refresh is not ready.');
+            await refresh.refresh();
+          },
+          complete: () => {
+            setUnresolvedRequestId(null);
+            setError(null);
+          },
+          onFailure: (refreshError) => {
+            if (refreshError instanceof GameUnavailableError) {
+              setUnresolvedRequestId(null);
+              setRemovedGameId(gameId);
+              return;
+            }
+            setError(reportErrorMessage(refreshError, 'Unable to confirm the previous move.'));
+          },
+        });
+      },
+      (pendingError: unknown) => void reportError(pendingError, { Operation: 'Check unconfirmed move' }),
+    );
+    return () => {
+      isCurrent = false;
+      cancelRefresh?.();
+    };
+    // pendingActions changes after every recovery pass.
+  }, [gameId, isAppActive, isRecovering, isUnresolvedActionRecovered, pendingActions, profileId, unresolvedRequestId]);
 
   useEffect(() => {
     let isMounted = true;
@@ -984,32 +1031,6 @@ export function RemoteGameScreen({
     };
   }, [isAppActive, isNextTurnPromptReady, profileId, syncRemoteGameList]);
 
-  async function confirmPendingAction(requestId: string) {
-    if (!profileId) {
-      return;
-    }
-
-    await refreshNetwork();
-    if (await hasPendingMultiplayerAction(profileId, requestId)) {
-      return;
-    }
-
-    await getGame(gameId).then(
-      (nextGame) => {
-        refreshRemoteGameRef.current?.invalidate();
-        setRemoteGame(nextGame);
-        onGameChange(profileId, nextGame);
-        setUnresolvedRequestId((current) => (current === requestId ? null : current));
-        setError(null);
-      },
-      (refreshError: unknown) => {
-        if (!handleGameRemoved(refreshError)) {
-          setError(reportErrorMessage(refreshError, 'Unable to confirm the previous move.'));
-        }
-      },
-    );
-  }
-
   async function prepareNextTurnPrompt(
     profileId: string,
     completedGame: RemoteGameRow,
@@ -1093,7 +1114,7 @@ export function RemoteGameScreen({
     if (actionError instanceof PendingMultiplayerActionError) {
       setUnresolvedRequestId(actionError.requestId);
       setError('Confirming your previous move before play continues…');
-      void confirmPendingAction(actionError.requestId);
+      void refreshNetwork();
     } else {
       setError(reportErrorMessage(actionError, 'Unable to update game.'));
       // A move on a game that was just declined or cancelled fails; check

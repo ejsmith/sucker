@@ -133,9 +133,13 @@ export function buildGameRecap({
 
 // A Sucker Blocker, in old games, could wipe a box and leave it marked as
 // holding a bonus. A box that holds one is always worth at least the bonus.
-function countSuckersScored({ scorecard, suckerBonusCategories = [] }: Player) {
-  const bonuses = suckerBonusCategories.filter((category) => (scorecard[category] ?? 0) >= extraSuckerBonusPoints);
-  return (scorecard.sucker === 50 ? 1 : 0) + bonuses.length;
+export function holdsSuckerBonus({ scorecard, suckerBonusCategories = [] }: Player, category: ScoreCategory) {
+  return suckerBonusCategories.includes(category) && (scorecard[category] ?? 0) >= extraSuckerBonusPoints;
+}
+
+function countSuckersScored(player: Player) {
+  const bonuses = (player.suckerBonusCategories ?? []).filter((category) => holdsSuckerBonus(player, category));
+  return (player.scorecard.sucker === 50 ? 1 : 0) + bonuses.length;
 }
 
 // Scores are compared only at the end of a round, when both players have

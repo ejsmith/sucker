@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createGame } = require('../.build/shared/game');
-const { buildGameRecap } = require('../.build/shared/gameRecap');
+const { buildGameRecap, holdsSuckerBonus } = require('../.build/shared/gameRecap');
 
 const game = createGame(['Alice', 'Bob']);
 const players = game.players.map((player, index) => ({
@@ -187,6 +187,9 @@ test('games with the retired Sucker Blocker count only what stood', () => {
 
   assert.deepEqual(alice.punches.biggestHit, { category: 'chance', score: 21 });
   assert.equal(bob.moments.suckersScored, 0);
+  const wiped = { ...players[1], scorecard: { ...players[1].scorecard, fours: 0 }, suckerBonusCategories: ['fours'] };
+  assert.equal(holdsSuckerBonus(wiped, 'fours'), false);
+  assert.equal(holdsSuckerBonus({ ...wiped, scorecard: { ...wiped.scorecard, fours: 70 } }, 'fours'), true);
 });
 
 test('lead changes and the biggest lead are measured at the end of each round', () => {
