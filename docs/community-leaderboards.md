@@ -121,58 +121,63 @@ shows the count. The feat catalog (name, description, kind) lives in
 `shared/feats.ts` so the app and Edge Functions share it. Adding a feat does not
 need a migration.
 
+A per-game feat should be rare per game, not per player: regulars end up with
+every feat, so judge one by the share of games where anyone earns it. Above
+about 40% it is noise, and should be made harder or dropped. Migration
+`20261230120000_tighten_common_feats.sql` did that for eleven of them: it removed
+Seeing Double, Hat Trick, and Spotless, and took back older awards of the eight
+that got harder when they missed the new rule. The Blowout feat (150+) is
+deliberately wider than the Blowout wins stat (75+).
+
 **Per-game feats** are computed in TypeScript (`buildCompletedPlayerFeats`) from
 the same actions, turns, and scorecards that already feed stats:
 
-| Key                       | Name                    | Trigger                                                            |
-| ------------------------- | ----------------------- | ------------------------------------------------------------------ |
-| `one_inch_punch`          | One-Inch Punch          | Land a Sucker Punch on a 1 (10% chance)                            |
-| `iron_chin`               | Iron Chin               | Win after taking 2+ landed punches                                 |
-| `revenge_is_sweet`        | Revenge Is Sweet        | Land a punch at the revenge discount                               |
-| `counter_culture`         | Counter Culture         | Land a counterpunch that cost only 1 token                         |
-| `flurry`                  | Flurry                  | Land 3+ Sucker Punches in one game                                 |
-| `rope_a_dope`             | Rope-a-Dope             | Win after your opponent missed 3+ punches at you                   |
-| `thanks_i_needed_that`    | Thanks, I Needed That   | Get punched, then outscore the erased turn on the replay           |
-| `penny_pincher`           | Penny Pincher           | Win without spending a token                                       |
-| `high_roller`             | High Roller             | Spend 10+ tokens and win                                           |
-| `deal_with_the_devil`     | Deal With the Devil     | Win with a zero in the Sucker box                                  |
-| `natural`                 | Natural                 | Roll five of a kind on the first roll of a turn                    |
-| `bought_it`               | Bought It               | Roll five of a kind on a purchased Extra Roll                      |
-| `sucker_supreme`          | Sucker Supreme          | Score 2+ extra Sucker bonuses in one game                          |
-| `seeing_double`           | Seeing Double           | Roll 2+ Suckers in one game                                        |
-| `hat_trick`               | Hat Trick               | Roll 3+ Suckers in one game                                        |
-| `four_score`              | Four Score              | Roll 4+ Suckers in one game                                        |
-| `high_five`               | High Five               | Roll 5+ Suckers in one game                                        |
-| `six_pack`                | Six Pack                | Roll 6+ Suckers in one game                                        |
-| `lucky_seven`             | Lucky Seven             | Roll 7+ Suckers in one game                                        |
-| `crazy_eights`            | Crazy Eights            | Roll 8+ Suckers in one game                                        |
-| `back_to_back`            | Back-to-Back            | Roll a Sucker on 2 of your turns in a row in one game              |
-| `three_peat`              | Three-Peat              | Roll a Sucker on 3 of your turns in a row in one game              |
-| `on_a_roll`               | On a Roll               | Roll a Sucker on 4 of your turns in a row in one game              |
-| `five_alarm_fire`         | Five-Alarm Fire         | Roll a Sucker on 5 of your turns in a row in one game              |
-| `cant_stop`               | Can't Stop              | Roll a Sucker on 6 of your turns in a row in one game              |
-| `seventh_heaven`          | Seventh Heaven          | Roll a Sucker on 7 of your turns in a row in one game              |
-| `unstoppable`             | Unstoppable             | Roll a Sucker on 8 of your turns in a row in one game              |
-| `cloud_nine`              | Cloud Nine              | Roll a Sucker on 9 of your turns in a row in one game              |
-| `perfect_ten`             | Perfect Ten             | Roll a Sucker on 10 of your turns in a row in one game             |
-| `anything_you_can_do`     | Anything You Can Do     | Roll a Sucker on the turn right after your opponent did            |
-| `lightning_strikes_twice` | Lightning Strikes Twice | Have a scored Sucker punched away, then roll another on the replay |
-| `straight_out_the_gate`   | Straight Out the Gate   | Roll a large straight on the first roll of a turn                  |
-| `four_on_the_floor`       | Four on the Floor       | Roll exactly four of a kind on the first roll of a turn            |
-| `daylight_robbery`        | Daylight Robbery        | Land a punch on a turn that scored a Sucker                        |
-| `upper_crust`             | Upper Crust             | Score at least three of every number in the upper section          |
-| `comeback_kid`            | Comeback Kid            | Win after trailing by 100+ (more than one Sucker)                  |
-| `wire_to_wire`            | Wire to Wire            | Lead after every turn from your first one, and win                 |
-| `buzzer_beater`           | Buzzer Beater           | Take the lead on your final turn and win                           |
-| `walk_off`                | Walk-Off                | Trail going into the game's last turn, then take it and win        |
-| `last_gasp`               | Last Gasp               | A Walk-Off scored on the last roll you had                         |
-| `photo_finish`            | Photo Finish            | Win by 5 or less                                                   |
-| `worth_every_penny`       | Worth Every Penny       | Buy 3+ Extra Rolls chasing a Sucker in one turn, and land it       |
-| `do_over`                 | Do-Over                 | Mulligan a submitted turn and score 20+ more on the redo           |
-| `blowout`                 | Blowout                 | Win by 75+                                                         |
-| `dead_heat`               | Dead Heat               | Finish a game tied                                                 |
-| `club_400` / `club_500`   | 400 Club / 500 Club     | Score 400+ / 500+ in one game                                      |
-| `spotless`                | Spotless                | Finish with no zeros or scratches                                  |
+| Key                       | Name                    | Trigger                                                              |
+| ------------------------- | ----------------------- | -------------------------------------------------------------------- |
+| `one_inch_punch`          | One-Inch Punch          | Land a Sucker Punch on a 1 (10% chance)                              |
+| `iron_chin`               | Iron Chin               | Win after taking 2+ landed punches                                   |
+| `revenge_is_sweet`        | Revenge Is Sweet        | Land a punch at the revenge discount                                 |
+| `counter_culture`         | Counter Culture         | Land a counterpunch that cost only 1 token                           |
+| `flurry`                  | Flurry                  | Land 3+ Sucker Punches in one game                                   |
+| `rope_a_dope`             | Rope-a-Dope             | Win after your opponent missed 3+ punches at you                     |
+| `thanks_i_needed_that`    | Thanks, I Needed That   | Get punched, then outscore the erased turn on the replay             |
+| `penny_pincher`           | Penny Pincher           | Win without spending a token                                         |
+| `high_roller`             | High Roller             | Spend 12+ tokens and win                                             |
+| `deal_with_the_devil`     | Deal With the Devil     | Win with a zero in the Sucker box                                    |
+| `natural`                 | Natural                 | Roll five of a kind on the first roll of a turn                      |
+| `bought_it`               | Bought It               | Roll five of a kind on an Extra Roll bought with your last token     |
+| `sucker_supreme`          | Sucker Supreme          | Score 2+ extra Sucker bonuses in one game                            |
+| `four_score`              | Four Score              | Roll 4+ Suckers in one game                                          |
+| `high_five`               | High Five               | Roll 5+ Suckers in one game                                          |
+| `six_pack`                | Six Pack                | Roll 6+ Suckers in one game                                          |
+| `lucky_seven`             | Lucky Seven             | Roll 7+ Suckers in one game                                          |
+| `crazy_eights`            | Crazy Eights            | Roll 8+ Suckers in one game                                          |
+| `back_to_back`            | Back-to-Back            | Roll a Sucker on 2 of your turns in a row in one game                |
+| `three_peat`              | Three-Peat              | Roll a Sucker on 3 of your turns in a row in one game                |
+| `on_a_roll`               | On a Roll               | Roll a Sucker on 4 of your turns in a row in one game                |
+| `five_alarm_fire`         | Five-Alarm Fire         | Roll a Sucker on 5 of your turns in a row in one game                |
+| `cant_stop`               | Can't Stop              | Roll a Sucker on 6 of your turns in a row in one game                |
+| `seventh_heaven`          | Seventh Heaven          | Roll a Sucker on 7 of your turns in a row in one game                |
+| `unstoppable`             | Unstoppable             | Roll a Sucker on 8 of your turns in a row in one game                |
+| `cloud_nine`              | Cloud Nine              | Roll a Sucker on 9 of your turns in a row in one game                |
+| `perfect_ten`             | Perfect Ten             | Roll a Sucker on 10 of your turns in a row in one game               |
+| `anything_you_can_do`     | Anything You Can Do     | Roll a Sucker on the turn right after your opponent did              |
+| `lightning_strikes_twice` | Lightning Strikes Twice | Have a scored Sucker punched away, then roll another on the replay   |
+| `straight_out_the_gate`   | Straight Out the Gate   | Roll a large straight on the first roll of a turn, twice in one game |
+| `four_on_the_floor`       | Four on the Floor       | Roll exactly four of a kind on the first roll of a turn              |
+| `daylight_robbery`        | Daylight Robbery        | Land a punch at 30% odds or worse on a turn that scored a Sucker     |
+| `upper_crust`             | Upper Crust             | Score at least three of every number in the upper section            |
+| `comeback_kid`            | Comeback Kid            | Win after trailing by 100+ (more than one Sucker)                    |
+| `wire_to_wire`            | Wire to Wire            | Lead after every turn from your first one, and win                   |
+| `buzzer_beater`           | Buzzer Beater           | Take the lead on your final turn and win                             |
+| `walk_off`                | Walk-Off                | Trail going into the game's last turn, then take it and win          |
+| `last_gasp`               | Last Gasp               | A Walk-Off scored on the last roll you had                           |
+| `photo_finish`            | Photo Finish            | Win by 5 or less                                                     |
+| `worth_every_penny`       | Worth Every Penny       | Buy 3+ Extra Rolls chasing a Sucker in one turn, and land it         |
+| `do_over`                 | Do-Over                 | Mulligan a submitted turn and score 20+ more on the redo             |
+| `blowout`                 | Blowout                 | Win by 150+                                                          |
+| `dead_heat`               | Dead Heat               | Finish a game tied                                                   |
+| `club_400` / `club_500`   | 400 Club / 500 Club     | Score 400+ / 500+ in one game                                        |
 
 **Per-game defeats** use the same inputs:
 
@@ -182,15 +187,15 @@ the same actions, turns, and scorecards that already feed stats:
 | `choke_artist`             | Choke Artist             | Lose after leading by 100+                                            |
 | `walked_off`               | Walked Off               | Lead going into your opponent's last turn, then lose on it            |
 | `heartbreaker`             | Heartbreaker             | Lose by 5 or less                                                     |
-| `blown_out`                | Blown Out                | Lose by 75+                                                           |
+| `blown_out`                | Blown Out                | Lose by 150+                                                          |
 | `double_digits`            | Double Digits            | Finish a game with under 100 points                                   |
 | `whiff_city`               | Whiff City               | Miss 3+ Sucker Punches in one game                                    |
 | `cant_miss_missed`         | Can't Miss, Missed       | Miss a punch at 75% odds                                              |
 | `boomerang`                | Boomerang                | Miss a punch, then get hit by the counterpunch it handed them         |
-| `sucker_punched`           | Sucker Punched           | Have a Sucker you scored punched away                                 |
+| `sucker_punched`           | Sucker Punched           | Have a Sucker you scored punched away at 30% odds or worse            |
 | `backfire`                 | Backfire                 | Land a punch, then watch the replay outscore the turn you erased      |
 | `died_rich`                | Died Rich                | Lose with 10+ tokens unspent                                          |
-| `money_pit`                | Money Pit                | Spend 10+ tokens and still lose                                       |
+| `money_pit`                | Money Pit                | Spend 12+ tokens and still lose                                       |
 | `sucker_born_every_minute` | Sucker Born Every Minute | Buy 3+ Extra Rolls chasing a Sucker in one turn, and miss             |
 | `all_in_all_gone`          | All In, All Gone         | Spend every token chasing a Sucker in one turn, and miss              |
 | `bought_a_goose_egg`       | Bought a Goose Egg       | Spend 3+ tokens in one turn and still walk away with a zero           |
@@ -223,7 +228,7 @@ A Sucker rolled counts once per run of rolls. A run starts over at each
 submission and Mulligan, so rolling again with all five held, or buying another
 roll on a Sucker, does not count twice. A Sucker on a punched turn's replay
 counts again. The count tiers are separate feats, so a 6-Sucker game earns
-Seeing Double through Six Pack. A landed punch, or a Mulligan of a submitted
+Four Score through Six Pack. A landed punch, or a Mulligan of a submitted
 turn, erases that turn: Back-to-Back and Anything You Can Do compare against
 the turn before it, and
 a "scored Sucker" is a turn scored (not scratched) with five of a kind showing.
@@ -257,8 +262,9 @@ Mulliganed. Completion still computes every feat and skips the ones already
 stored for that game.
 
 "First roll of a turn" means the roll count since the player's last score,
-scratch, Mulligan, or punch received is 1. "Purchased roll" means a roll beyond
-the 4 standard rolls.
+scratch, Mulligan, or punch received is 1. Bought It needs the last roll the
+turn has: past the 4 standard rolls and every Extra Roll bought, with no tokens
+left.
 
 **Per-game feats from the completion trigger** need ratings or the game's
 timing, which `game-action` does not see. They can be earned many times, and a
