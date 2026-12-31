@@ -64,7 +64,7 @@ forfeits keep the plain Game Over panel.
 - **Trash Talk.** Everything said, oldest first, as speech bubbles (the left
   side's on the right, like messages): each taunt with its round and what it
   answered ("Round 7 · after 25 on Full house", "after landing a Sucker
-  Punch"), then a Rage Quit and its reply or a timeout, then both last words.
+  Punch", "after getting Sucker Punched"), then a Rage Quit and its reply or a timeout, then both last words.
   A round is a player's nth box, so a punched or mulliganed turn and its replay
   share one.
 
@@ -112,6 +112,13 @@ Taunts, last words, and Rage Quit replies all work the same way.
 - **Dealing.** `src/game/dealLines.ts` deals four last words, six taunts, or six
   replies at random. Up to half are about this moment and the rest are general.
   Lines this device was offered lately come last, so hands rarely repeat.
+- **Answering a punch.** A player whose turn was just punched can send one reply
+  before rolling the replay, on top of any taunt they already sent about that
+  turn. The speech bubble offers it ("FIRE BACK") whether or not the puncher said
+  anything, and the hand holds only replies to a punch: what it erased, its odds,
+  the standings, whether they can hit back. The puncher sees the reply until they
+  next roll, even if the replay has been played by then. After the replay, the
+  taunt picker can compare it with the erased turn.
 - **The server is lenient on purpose.** It checks only that a last word fits the
   player's result, a taunt fits the kind of play, and a reply exists. The app
   picks by the finer facts, so growing the lists can't break an older app.

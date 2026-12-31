@@ -748,6 +748,60 @@ Deno.test('a missed-punch taunt remains available when the puncher is the active
   assertEquals(taunts[0]?.actor_id, bob.id);
 });
 
+Deno.test('a punched player can answer once before the replay, even after taunting on that turn', async () => {
+  const [alice, bob] = await createUsers('punch-replies', ['Alice', 'Bob']);
+  const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;
+  const playOnesAndGetPunched = async () => {
+    await invokeGameAction(alice, { gameId: game.id, held: falseHeld, type: 'roll' });
+    const scored = (await invokeGameAction(alice, { category: 'ones', gameId: game.id, type: 'score_category' }))
+      .game as GameRow;
+    assertString(scored.last_turn_id);
+    return { punch: { gameId: game.id, turnId: scored.last_turn_id }, turnId: scored.last_turn_id };
+  };
+  const reply = { gameId: game.id, tauntId: 'rude', type: 'taunt' };
+
+  const first = await playOnesAndGetPunched();
+  await invokeGameAction(alice, { gameId: game.id, tauntId: 'beat-that', type: 'taunt' });
+  const notPunched = await invokeGameAction(alice, reply, 400);
+  assertEquals(notPunched.error, 'That taunt is not available for this play.');
+  await invokeGameAction(bob, { ...first.punch, type: 'prepare_sucker_punch' });
+  await invokeGameAction(bob, { ...first.punch, type: 'sucker_punch' });
+
+  const fromPuncher = await invokeGameAction(bob, reply, 400);
+  assertEquals(fromPuncher.error, 'That taunt is not available for this play.');
+  const aboutMyPunch = await invokeGameAction(alice, { ...reply, tauntId: 'sucker-punched' }, 400);
+  assertEquals(aboutMyPunch.error, 'That taunt is not available for this play.');
+  // An ordinary taunt sent just before the punch landed must not use up the reply.
+  const crossed = await invokeGameAction(alice, { ...reply, tauntId: 'beat-that' }, 400);
+  assertEquals(crossed.error, 'That taunt is not available for this play.');
+  await invokeGameAction(alice, reply);
+  const second = await invokeGameAction(alice, { ...reply, tauntId: 'oh-its-on' }, 400);
+  assertEquals(second.error, 'Save some trash talk for the next turn.');
+  // The puncher still has their own.
+  await invokeGameAction(bob, { gameId: game.id, tauntId: 'sucker-punched', type: 'taunt' });
+
+  const taunts = (await loadActions(game.id)).filter((action) => action.action_type === 'taunt');
+  assertEquals(
+    taunts.map((action) => [action.actor_id, action.turn_id, (action.payload as { scenario: string }).scenario]),
+    [
+      [alice.id, first.turnId, 'sucker-roll'],
+      [alice.id, first.turnId, 'punched'],
+      [bob.id, first.turnId, 'punch-landed'],
+    ],
+  );
+
+  // Rolling the replay closes the moment.
+  const next = await playOnesAndGetPunched();
+  await invokeGameAction(bob, { ...next.punch, type: 'prepare_sucker_punch' });
+  await invokeGameAction(bob, { ...next.punch, type: 'sucker_punch' });
+  await invokeGameAction(alice, { gameId: game.id, held: falseHeld, type: 'roll' });
+  const late = await invokeGameAction(alice, reply, 400);
+  assertEquals(late.error, 'You can only taunt after finishing your own turn.');
+  await invokeGameAction(alice, { gameId: game.id, type: 'mulligan' });
+  const afterMulligan = await invokeGameAction(alice, reply, 400);
+  assertEquals(afterMulligan.error, 'You can only taunt after finishing your own turn.');
+});
+
 Deno.test('game-action rejects direct writes, token spoofing, and action floods', async () => {
   const [alice, bob] = await createUsers('action-abuse', ['Alice', 'Bob']);
   const game = (await invokeGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game as GameRow;

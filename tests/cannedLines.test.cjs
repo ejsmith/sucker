@@ -13,7 +13,12 @@ const {
   rageQuitReplyHandSize,
   tauntHandSize,
 } = require('../.build/src/game/dealLines');
-const { getPartingShotFacts, getRageQuitReplyFacts, getTauntFacts } = require('../.build/src/game/lineFacts');
+const {
+  getPartingShotFacts,
+  getPunchReplyFacts,
+  getRageQuitReplyFacts,
+  getTauntFacts,
+} = require('../.build/src/game/lineFacts');
 
 const catalogs = { partingShotLines, rageQuitReplies, taunts };
 const everyLine = Object.values(catalogs).flat();
@@ -221,6 +226,7 @@ const noSpend = { extraRolls: 0, mulligans: 0, paidDice: 0, punches: 0 };
 // Both players have filled `filled` boxes, mine ending with this turn.
 function tauntFacts({
   canRespond = true,
+  erased = null,
   filled = 5,
   myPoints = 0,
   punch = null,
@@ -254,7 +260,7 @@ function tauntFacts({
     scorecard: index === 0 ? myCard : cardOf(Object.keys(lowCard).slice(0, theirFilled), theirPoints),
     suckerTokens: index === 0 ? myTokens : theirTokens,
   }));
-  return getTauntFacts({ canRespond, game: { ...game, players }, playerId: 'me', punch, turn: played });
+  return getTauntFacts({ canRespond, erased, game: { ...game, players }, playerId: 'me', punch, turn: played });
 }
 
 const landed = { chancePercent: 60, isCounterPunch: false, isRevengePunch: false, landed: true };
@@ -357,6 +363,156 @@ test('every play offers a full, varied hand of taunts that all fit it', () => {
       assert.ok(hand.every((line) => line.when.every((fact) => facts.has(fact) && fact !== 'retired')));
     }
   }
+});
+
+// ----------------------------------------------------------- Punch replies
+
+// `boxes` are filled besides the one the punch emptied.
+function punchReplyFacts({
+  boxes = 5,
+  card = {},
+  discount = 1,
+  myEarlierTauntId = null,
+  myPoints = 0,
+  myTokens = 10,
+  punch = {},
+  theirBoxes = 5,
+  theirPoints = 0,
+  theirTokens = 7,
+  theyTaunted = false,
+  turn = {},
+} = {}) {
+  const erased = { category: 'chance', dice: [1, 2, 2, 5, 6], roll_count: 4, score: 16, scratched: false, ...turn };
+  const cardOf = (categories, points) => {
+    const card = Object.fromEntries(Object.keys(lowCard).map((category) => [category, null]));
+    categories.forEach((category, index) => (card[category] = index === 0 ? points : 0));
+    return card;
+  };
+  const others = Object.keys(lowCard).filter((category) => category !== erased.category);
+  const game = createGame(['Me', 'They']);
+  const [me, they] = game.players;
+  const players = [
+    {
+      ...me,
+      id: 'me',
+      revengePunchDiscount: discount,
+      scorecard: { ...cardOf(others.slice(0, boxes), myPoints), ...card },
+      suckerTokens: myTokens,
+    },
+    {
+      ...they,
+      id: 'they',
+      scorecard: cardOf(Object.keys(lowCard).slice(0, theirBoxes), theirPoints),
+      suckerTokens: theirTokens,
+    },
+  ];
+  return getPunchReplyFacts({
+    game: { ...game, players },
+    myEarlierTauntId,
+    playerId: 'me',
+    punch: { ...landed, ...punch },
+    theyTaunted,
+    turn: erased,
+  });
+}
+
+const factList = (facts, ...ignored) => [...facts].filter((fact) => !ignored.includes(fact)).sort();
+
+test('a punch reply knows what the punch erased', () => {
+  const base = ['punched', 'hit-at-60-or-more', 'i-can-get-even'];
+  const lost = (turn, options) => factList(punchReplyFacts({ turn, ...options }), ...base);
+  assert.deepEqual(lost({}), ['lost-points']);
+  assert.deepEqual(lost(sucker), ['lost-25-or-more', 'lost-a-sucker', 'lost-points']);
+  assert.deepEqual(lost({ category: 'sucker', score: 0 }), ['lost-a-zero']);
+  assert.deepEqual(lost({ category: 'ones', score: 0, scratched: true }), ['lost-a-sucker-deal', 'lost-a-zero']);
+  assert.deepEqual(lost({ category: 'largeStraight', dice: [1, 2, 3, 4, 5], score: 40 }), [
+    'lost-25-or-more',
+    'lost-a-large-straight',
+    'lost-points',
+  ]);
+  const upper = punchReplyFacts({
+    boxes: 12,
+    card: { fives: 25, fours: 20 },
+    turn: { category: 'sixes', dice: [6, 6, 6, 1, 2], score: 18 },
+  });
+  assert.ok(upper.has('lost-my-bonus') && upper.has('punched-my-last-box'));
+});
+
+test('a punch reply knows the standings and the odds', () => {
+  const has = (fact, options) => punchReplyFacts(options).has(fact);
+  assert.ok(has('was-losing-anyway', { theirPoints: 36 }));
+  assert.ok(!has('was-losing-anyway', { theirPoints: 35 }), 'the erased 16 left them only 19 behind');
+  assert.ok(has('lost-the-lead', { theirPoints: 10 }));
+  assert.ok(has('still-winning', { myPoints: 5 }));
+  assert.ok(!has('still-winning', { boxes: 2, myPoints: 5 }), 'too early to brag');
+  assert.ok(has('hit-at-20-or-less', { punch: { chancePercent: 20 } }));
+  assert.ok(has('punched-again', { discount: 2 }));
+  assert.ok(!has('punched-again'));
+  assert.ok(has('they-gloated', { theyTaunted: true }));
+  assert.ok(has('i-tempted-them', { myEarlierTauntId: 'punch-me' }));
+  assert.ok(!has('i-tempted-them', { myEarlierTauntId: 'beat-that' }));
+});
+
+test('a punched player only threatens a punch they could throw', () => {
+  const has = (fact, options) => punchReplyFacts(options).has(fact);
+  // The first hit makes revenge cost 2.
+  assert.ok(has('i-can-get-even', { myTokens: 2 }));
+  assert.ok(has('i-cant-get-even', { myTokens: 1 }));
+  assert.ok(has('i-can-get-even', { discount: 2, myTokens: 1 }));
+  // Their next turn ends the game, or they have none.
+  for (const options of [
+    { boxes: 12, theirBoxes: 12 },
+    { boxes: 12, theirBoxes: 13 },
+  ]) {
+    assert.ok(!has('i-can-get-even', options) && !has('i-cant-get-even', options));
+  }
+  assert.ok(has('they-cant-afford-another', { theirTokens: 2 }));
+  assert.ok(!has('they-cant-afford-another', { theirTokens: 3 }));
+  assert.ok(has('they-spent-their-last-token', { theirTokens: 0 }));
+});
+
+test('every punch reply is about the punch, and a lost Sucker always comes up', () => {
+  const moments = {
+    gloated: punchReplyFacts({ theyTaunted: true }),
+    sucker: punchReplyFacts({ theyTaunted: true, turn: sucker }),
+    zero: punchReplyFacts({ boxes: 1, theirBoxes: 0, turn: { category: 'ones', score: 0 } }),
+  };
+  for (const [name, facts] of Object.entries(moments)) {
+    for (const hand of dealMany(dealTaunts, facts, 100)) {
+      assert.equal(new Set(hand.map((line) => line.id)).size, tauntHandSize, name);
+      assert.ok(hand.every((line) => line.when.includes('punched') && line.when.every((fact) => facts.has(fact))));
+      if (name === 'gloated') assert.ok(hand.some((line) => line.when.includes('they-gloated')));
+      if (name === 'sucker') assert.ok(hand.some((line) => line.when.includes('lost-a-sucker')));
+    }
+  }
+  const offTurn = tauntFacts();
+  assert.ok(!taunts.some((line) => line.when.includes('punched') && line.when.every((fact) => offTurn.has(fact))));
+});
+
+test('the turn after a punch is compared with the one it erased', () => {
+  const replay = (score, erased, turn = {}) =>
+    factList(tauntFacts({ erased, turn: { score, ...turn } })).filter((fact) => fact.startsWith('replay'));
+  const chance = (score) => ({ category: 'chance', score });
+  assert.deepEqual(replay(30, chance(20)), ['replay-beat-it', 'replayed-a-punch']);
+  assert.deepEqual(replay(10, chance(20)), ['replay-fell-short', 'replayed-a-punch']);
+  assert.deepEqual(replay(20, chance(20)), ['replayed-a-punch']);
+  assert.deepEqual(replay(50, { category: 'sucker', score: 50 }, sucker), ['replay-sucker-again', 'replayed-a-punch']);
+  assert.deepEqual(replay(30, null), []);
+});
+
+test('a replay that cost the upper bonus did not beat the turn it replaced', () => {
+  const game = createGame(['Me', 'They']);
+  const [me, they] = game.players;
+  const scorecard = { ...me.scorecard, chance: 26, fives: 25, fours: 20 };
+  const facts = getTauntFacts({
+    canRespond: true,
+    erased: { category: 'sixes', score: 18 },
+    game: { ...game, players: [{ ...me, id: 'me', scorecard }, they] },
+    playerId: 'me',
+    punch: null,
+    turn: { category: 'chance', dice: [6, 6, 5, 5, 4], roll_count: 4, score: 26, scratched: false, spend: noSpend },
+  });
+  assert.ok(facts.has('replay-fell-short') && !facts.has('replay-beat-it'));
 });
 
 // --------------------------------------------------------------- Rage Quits

@@ -21,7 +21,7 @@ import {
   type PartingShotFact,
 } from '../../shared/partingShots';
 import type { RageQuitReplyFact } from '../../shared/rageQuit';
-import { getTurnTauntScenario, type TauntFact } from '../../shared/taunts';
+import { doesTauntInvitePunch, getTurnTauntScenario, type TauntFact, type TauntId } from '../../shared/taunts';
 
 // What is true right now, for choosing canned lines. A line is only offered
 // when every fact it lists is in here, so each fact must mean exactly what its
@@ -121,6 +121,8 @@ export type TauntTurn = {
   spend: TurnSpend | null;
 };
 
+export type ErasedTurn = Pick<TauntTurn, 'category' | 'score'>;
+
 export type TauntPunch = {
   chancePercent: number | null;
   isCounterPunch: boolean;
@@ -132,6 +134,7 @@ export type TauntPunch = {
 // punch at the turn the opponent just finished.
 export function getTauntFacts({
   canRespond,
+  erased = null,
   game,
   playerId,
   punch,
@@ -139,6 +142,8 @@ export function getTauntFacts({
 }: {
   // The opponent may still punch the turn.
   canRespond: boolean;
+  // The turn a punch erased, when this one replayed it.
+  erased?: ErasedTurn | null;
   game: GameState;
   playerId: string;
   punch: TauntPunch | null;
@@ -158,6 +163,7 @@ export function getTauntFacts({
 
   return new Set([
     ...(punch ? getPunchFacts(punch, turn) : getTurnFacts(turn, me)),
+    ...(punch || !erased ? [] : getReplayFacts(turn, erased, me)),
     ...collect<TauntFact>({
       'their-move': !punch || punch.landed,
       ahead: settledIn && lead >= 20,
@@ -223,6 +229,77 @@ function getPunchFacts(punch: TauntPunch, target: TauntTurn): Set<TauntFact> {
     'landed-revenge-punch': punch.landed && punch.isRevengePunch,
     'missed-at-60-or-more': !punch.landed && chance !== null && chance >= 60,
     'missed-at-20-or-less': !punch.landed && chance !== null && chance <= 20,
+  });
+}
+
+// A turn that replayed one the opponent punched. Totals are compared, so an
+// upper bonus either turn earned counts.
+function getReplayFacts(turn: TauntTurn, erased: ErasedTurn, me: Player): Set<TauntFact> {
+  const gain = totalScore(me.scorecard) - totalScore({ ...withoutTurn(me, turn), [erased.category]: erased.score });
+  return collect<TauntFact>({
+    'replayed-a-punch': true,
+    'replay-beat-it': gain > 0,
+    'replay-fell-short': gain < 0,
+    'replay-sucker-again':
+      turn.category === 'sucker' && turn.score === 50 && erased.category === 'sucker' && erased.score === 50,
+  });
+}
+
+// The moment after the opponent's punch erased `turn`, before its replay.
+export function getPunchReplyFacts({
+  game,
+  myEarlierTauntId,
+  playerId,
+  punch,
+  theyTaunted,
+  turn,
+}: {
+  game: GameState;
+  // What this player had said about the turn, if anything.
+  myEarlierTauntId: TauntId | null;
+  playerId: string;
+  punch: TauntPunch;
+  theyTaunted: boolean;
+  turn: TauntTurn;
+}): Set<TauntFact> {
+  const { me, they } = findPlayers(game, playerId);
+  if (!me || !they) return new Set();
+
+  const before = { ...me.scorecard, [turn.category]: turn.score };
+  const lead = totalScore(me.scorecard) - totalScore(they.scorecard);
+  const leadBefore = totalScore(before) - totalScore(they.scorecard);
+  const [myBoxes, theirBoxes] = [countFilled(me), countFilled(they)];
+  const settledIn = myBoxes >= 3 && theirBoxes >= 3;
+  // After my replay, theirs is a turn I may answer unless it ends the game.
+  const canPunchNext = theirBoxes < scoreCategories.length && myBoxes + theirBoxes < 2 * scoreCategories.length - 2;
+  const canPay = me.suckerTokens >= getSuckerPunchCost(game, me.id);
+  const chance = punch.chancePercent;
+
+  return collect<TauntFact>({
+    punched: true,
+    'lost-points': turn.score > 0,
+    'lost-25-or-more': turn.score >= 25,
+    'lost-a-sucker': isSuckerRoll(turn.dice) && turn.score >= 50,
+    'lost-a-large-straight': turn.category === 'largeStraight' && turn.score === 40,
+    'lost-a-full-house': turn.category === 'fullHouse' && turn.score === 25,
+    'lost-my-bonus': upperBonus(before) > 0 && upperBonus(me.scorecard) === 0,
+    'lost-a-zero': turn.score === 0,
+    'lost-a-sucker-deal': turn.scratched,
+    'hit-at-20-or-less': chance !== null && chance <= 20,
+    'hit-at-60-or-more': chance !== null && chance >= 60,
+    'hit-by-counterpunch': punch.isCounterPunch,
+    'hit-by-revenge-punch': punch.isRevengePunch,
+    'punched-again': (me.revengePunchDiscount ?? 0) >= 2,
+    'was-losing-anyway': settledIn && leadBefore <= -20,
+    'still-winning': settledIn && lead > 0,
+    'lost-the-lead': settledIn && leadBefore > 0 && lead < 0,
+    'punched-my-last-box': myBoxes === scoreCategories.length - 1,
+    'they-cant-afford-another': they.suckerTokens < getSuckerPunchCost(game, they.id),
+    'they-spent-their-last-token': they.suckerTokens === 0,
+    'i-can-get-even': canPunchNext && canPay,
+    'i-cant-get-even': canPunchNext && !canPay,
+    'they-gloated': theyTaunted,
+    'i-tempted-them': myEarlierTauntId !== null && doesTauntInvitePunch(myEarlierTauntId),
   });
 }
 

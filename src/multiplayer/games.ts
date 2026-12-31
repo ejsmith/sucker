@@ -32,7 +32,14 @@ import {
   type RecoveredMultiplayerAction,
 } from './actionRecovery';
 import { subscribeToPrivateTopic, type RealtimeStatus } from './sharedRealtime';
-import { getTurnTauntScenario, isTauntId, type TauntId } from '../../shared/taunts';
+import {
+  findRecentTaunts,
+  findTauntOpportunity,
+  tauntActionTypes,
+  toRemoteTaunt,
+  type TauntActionRow,
+} from './tauntMoments';
+import type { TauntId } from '../../shared/taunts';
 import { jabCooldownMs } from './jab';
 import { rageQuitSaltDurationMs, type RageQuitReplyId } from '../../shared/rageQuit';
 import type { PartingShotLineId } from '../../shared/partingShots';
@@ -168,71 +175,27 @@ export async function getRemoteTauntOpportunity(
   actorId: string,
   turn: RemoteTurnRow,
 ): Promise<RemoteTauntOpportunity | null> {
+  return findTauntOpportunity(await loadTauntActions(gameId), actorId, turn);
+}
+
+export async function getRecentRemoteTaunts(gameId: string, recipientId: string): Promise<RemoteTaunt[]> {
+  return findRecentTaunts(await loadTauntActions(gameId), recipientId);
+}
+
+// Newest first. Enough for the last few turns, which is all a taunt is about.
+async function loadTauntActions(gameId: string): Promise<TauntActionRow[]> {
   const { data, error } = await supabase
     .from('turn_actions')
-    .select('action_type, actor_id, created_at, payload, turn_id')
+    .select('action_type, actor_id, created_at, id, payload, turn_id')
     .eq('game_id', gameId)
-    .eq('actor_id', actorId)
-    .in('action_type', ['score_category', 'scratch_category', 'sucker_punch', 'taunt'])
+    .in('action_type', [...tauntActionTypes])
     .order('created_at', { ascending: false })
     .limit(20);
 
   if (error) {
     throw error;
   }
-
-  const hasTaunted = (data ?? []).some((action) => action.action_type === 'taunt' && action.turn_id === turn.id);
-  for (const action of data ?? []) {
-    if (action.action_type === 'taunt') {
-      continue;
-    }
-
-    const payload = action.payload;
-    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-      continue;
-    }
-
-    const values = payload as Record<string, unknown>;
-    const actionTurnId = values.targetTurnId ?? values.turnId;
-    if (actionTurnId !== turn.id) {
-      continue;
-    }
-
-    if (action.action_type === 'sucker_punch') {
-      const landed = values.landed !== false;
-      return {
-        hasTaunted,
-        punch: {
-          chancePercent: typeof values.chancePercent === 'number' ? values.chancePercent : null,
-          isCounterPunch: values.isCounterPunch === true,
-          isRevengePunch: values.isRevengePunch === true,
-          landed,
-        },
-        scenario: landed ? 'punch-landed' : 'punch-missed',
-        source: 'punch',
-        turnId: turn.id,
-      };
-    }
-
-    if (turn.player_id !== actorId) {
-      continue;
-    }
-
-    return {
-      hasTaunted,
-      punch: null,
-      scenario: getTurnTauntScenario({
-        category: turn.category,
-        dice: turn.dice,
-        score: turn.score,
-        scratched: action.action_type === 'scratch_category' || values.scratched === true,
-      }),
-      source: 'turn',
-      turnId: turn.id,
-    };
-  }
-
-  return null;
+  return data ?? [];
 }
 
 export async function getLatestRemoteBlockedSuckerPunch(
@@ -696,26 +659,10 @@ export async function getRecentRageQuits(profileIds: string[], now = Date.now())
   return quitTimes;
 }
 
-export async function getLatestRemoteTaunt(gameId: string, recipientId: string) {
-  const { data, error } = await supabase
-    .from('turn_actions')
-    .select('id, actor_id, created_at, payload, turn_id')
-    .eq('game_id', gameId)
-    .eq('action_type', 'taunt')
-    .neq('actor_id', recipientId)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (error) {
-    throw error;
-  }
-
-  return data ? toRemoteTaunt(data) : null;
-}
-
-export async function hasSeenRemoteTaunt(gameId: string, actorId: string, tauntId: string) {
-  return (await AsyncStorage.getItem(`${seenRemoteTauntKeyPrefix}:${actorId}:${gameId}`)) === tauntId;
+// A player sees taunts in order, so the last one seen covers those before it.
+export async function getUnseenRemoteTaunts(gameId: string, actorId: string, taunts: readonly RemoteTaunt[]) {
+  const seenId = await AsyncStorage.getItem(`${seenRemoteTauntKeyPrefix}:${actorId}:${gameId}`);
+  return taunts.slice(taunts.findIndex((taunt) => taunt.id === seenId) + 1);
 }
 
 export async function markRemoteTauntSeen(gameId: string, actorId: string, tauntId: string) {
@@ -877,27 +824,6 @@ function toRemoteTurnRow(row: TurnRow): RemoteTurnRow {
         : { extraRolls: row.extra_rolls, mulligans: row.mulligans },
     status: row.status,
     turn_index: row.turn_index,
-  };
-}
-
-function toRemoteTaunt(
-  row: Pick<TurnActionRow, 'actor_id' | 'created_at' | 'id' | 'payload' | 'turn_id'>,
-): RemoteTaunt | null {
-  if (!row.payload || typeof row.payload !== 'object' || Array.isArray(row.payload)) {
-    return null;
-  }
-
-  const tauntId = (row.payload as Record<string, unknown>).tauntId;
-  if (!isTauntId(tauntId)) {
-    return null;
-  }
-
-  return {
-    actorId: row.actor_id,
-    createdAt: row.created_at,
-    id: row.id,
-    tauntId,
-    turnId: row.turn_id,
   };
 }
 

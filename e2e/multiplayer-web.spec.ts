@@ -981,6 +981,74 @@ test('taunt picker stays connected to the avatar without moving the scorecard', 
   await expect(bobPage.getByTestId('received-taunt')).toHaveCount(0);
 });
 
+test('a punched player fires back before the replay, and the puncher still sees it afterward', async ({
+  browser,
+}, testInfo) => {
+  const runId = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+  const alice = await createUser(`fire-back-alice-${runId}`, 'Alice Fire Back');
+  const bob = await createUser(`fire-back-bob-${runId}`, 'Bob Fire Back');
+  let game = (await invokeTestGameAction(bob, { opponentProfileId: alice.id, type: 'create_game' })).game;
+  await invokeTestGameAction(alice, { gameId: game.id, type: 'roll' });
+  game = (await invokeTestGameAction(alice, { gameId: game.id, category: 'sucker', type: 'score_category' })).game;
+  // One taunt a turn, but a reply to a punch is extra.
+  await invokeTestGameAction(alice, { gameId: game.id, tauntId: 'beat-that', type: 'taunt' });
+
+  const alicePage = await openAuthedPage(browser, alice);
+  await openGameFromLobby(alicePage, game.id);
+  await expect(alicePage.getByTestId('home-score-box-sucker')).toContainText('50');
+  const fireBack = alicePage.getByTestId('taunt-menu-button');
+  await expect(fireBack).toHaveCount(0);
+
+  // Punched while watching.
+  const punch = { gameId: game.id, turnId: game.last_turn_id };
+  await invokeTestGameAction(bob, { ...punch, type: 'prepare_sucker_punch' });
+  const punched = await invokeTestGameAction(bob, { ...punch, type: 'sucker_punch' });
+  expect(punched.suckerPunchOutcome.landed).toBe(true);
+  await expect(alicePage.getByTestId('sucker-punch-notice')).toContainText('You got punched!');
+  await expect(alicePage.getByTestId('sucker-punch-notice')).toBeHidden({ timeout: 5_000 });
+  await expect(alicePage.getByTestId('home-score-box-sucker')).not.toContainText('50');
+  const received = alicePage.getByTestId('received-taunt');
+  await expect(received).toContainText('You gonna take that?');
+  await expect(alicePage.getByTestId('received-taunt-reply')).toBeVisible();
+  await expect(fireBack).toHaveAccessibleName('Fire back at the punch');
+  await alicePage.screenshot({ path: testInfo.outputPath('fire-back-prompt.png') });
+
+  await invokeTestGameAction(bob, { gameId: game.id, tauntId: 'what-sucker', type: 'taunt' });
+  await expect(received).toContainText("What Sucker? I don't see a Sucker.");
+  await expect(received).not.toContainText('You gonna take that?');
+  await alicePage.screenshot({ path: testInfo.outputPath('fire-back-bubble.png') });
+  await alicePage.getByTestId('received-taunt-reply').click();
+  const options = alicePage.locator('[data-testid^="taunt-option-"]');
+  await expect(options).toHaveCount(6);
+  await alicePage.screenshot({ path: testInfo.outputPath('fire-back-picker.png') });
+  const reply = (await options.first().textContent())!;
+  await options.first().click();
+  await expect(alicePage.getByTestId('taunt-picker')).toHaveCount(0);
+  await expect(fireBack).toHaveCount(0);
+  await expect(received).toBeVisible();
+  await expect(alicePage.getByTestId('received-taunt-reply')).toHaveCount(0);
+
+  // Bob only looks once Alice has replayed and taunted again.
+  await invokeTestGameAction(alice, { gameId: game.id, type: 'roll' });
+  await invokeTestGameAction(alice, { gameId: game.id, category: 'ones', type: 'score_category' });
+  await invokeTestGameAction(alice, { gameId: game.id, tauntId: 'had-more-before', type: 'taunt' });
+  const bobPage = await openAuthedPage(browser, bob);
+  await openGameFromLobby(bobPage, game.id);
+  const bobReceived = bobPage.getByTestId('received-taunt');
+  await expect(bobReceived).toContainText('I had MORE before you showed up.', { timeout: 20_000 });
+  const heard = (await bobReceived.innerText()).toUpperCase();
+  expect(heard).toContain('ON THAT PUNCH');
+  expect(heard.indexOf(reply.toUpperCase())).toBeGreaterThan(-1);
+  expect(heard.indexOf(reply.toUpperCase())).toBeLessThan(heard.indexOf('I HAD MORE BEFORE'));
+  await bobPage.screenshot({ path: testInfo.outputPath('puncher-sees-reply.png') });
+  await bobPage.getByTestId('dismiss-taunt').click();
+  await expect(bobReceived).toHaveCount(0);
+  await bobPage.reload();
+  await waitForPressableEnabled(bobPage.getByTestId('roll-button'));
+  await bobPage.waitForTimeout(1_000);
+  await expect(bobReceived).toHaveCount(0);
+});
+
 test('friend games work when crypto.randomUUID is unavailable', async ({ browser }) => {
   const runId = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
   const alice = await createUser(`no-uuid-alice-${runId}`, 'No UUID Alice E2E');

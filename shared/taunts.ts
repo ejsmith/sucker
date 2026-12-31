@@ -1,5 +1,5 @@
 // Every message a player can be offered during a game: after finishing a turn,
-// or after throwing a Sucker Punch.
+// after throwing a Sucker Punch, or after taking one.
 //
 // Each group lists the facts that must all be true before its lines are dealt.
 // "I" is the player sending the taunt and "they" is the opponent who reads it.
@@ -16,7 +16,15 @@
 
 // The play a taunt answers, as saved with it.
 export type TauntScenario =
-  'base' | 'four-kind' | 'full-house' | 'punch-landed' | 'punch-missed' | 'scratch' | 'straight' | 'sucker-roll';
+  | 'base'
+  | 'four-kind'
+  | 'full-house'
+  | 'punch-landed'
+  | 'punch-missed'
+  | 'punched'
+  | 'scratch'
+  | 'straight'
+  | 'sucker-roll';
 
 export type TauntFact =
   | Exclude<TauntScenario, 'base'>
@@ -78,7 +86,46 @@ export type TauntFact =
   | 'landed-counterpunch'
   | 'landed-revenge-punch'
   | 'missed-at-60-or-more'
-  | 'missed-at-20-or-less';
+  | 'missed-at-20-or-less'
+  // With 'punched': their punch erased my last turn and I have not rolled its
+  // replay yet. What it erased:
+  | 'lost-points'
+  | 'lost-25-or-more'
+  | 'lost-a-sucker'
+  | 'lost-a-large-straight'
+  | 'lost-a-full-house'
+  | 'lost-my-bonus'
+  | 'lost-a-zero'
+  | 'lost-a-sucker-deal'
+  // How it landed. Again: at least their second hit since I last threw one.
+  | 'hit-at-20-or-less'
+  | 'hit-at-60-or-more'
+  | 'hit-by-counterpunch'
+  | 'hit-by-revenge-punch'
+  | 'punched-again'
+  // The standings: 20 or more behind even with that turn, in front even without
+  // it, or in front only with it.
+  | 'was-losing-anyway'
+  | 'still-winning'
+  | 'lost-the-lead'
+  // That turn's box is the only one I have left.
+  | 'punched-my-last-box'
+  // They can't pay for a punch at my replay, or have no tokens at all.
+  | 'they-cant-afford-another'
+  | 'they-spent-their-last-token'
+  // They have a turn coming that I could punch, and whether I can pay for it.
+  | 'i-can-get-even'
+  | 'i-cant-get-even'
+  // They sent a taunt with the punch.
+  | 'they-gloated'
+  // My taunt about that turn invited a punch.
+  | 'i-tempted-them'
+  // My turn replayed one they punched: whether it left me with more points than
+  // that one had, or put a Sucker in the Sucker box both times.
+  | 'replayed-a-punch'
+  | 'replay-beat-it'
+  | 'replay-fell-short'
+  | 'replay-sucker-again';
 
 type LineGroup = { when: readonly TauntFact[]; lines: Readonly<Record<string, string>> };
 
@@ -684,6 +731,315 @@ const groups = [
       'low-odds-high-hopes': 'Low odds. High hopes. Worth it.',
     },
   },
+  // ------------------------------------------------- Their punch hit my turn
+  {
+    when: ['punched'],
+    lines: {
+      'oh-its-on': 'Oh, it is ON.',
+      rude: 'RUDE.',
+      'cheap-shot': 'That was a cheap shot and you know it.',
+      'ow-how-dare-you': 'OW. Also, how dare you.',
+      'minding-its-own-business': 'My turn was minding its own business!',
+      'who-raised-you': 'Who raised you? Raccoons?',
+      'up-at-your-birthday': "I'm bringing this up at your birthday.",
+      'hit-like-a-sucker': 'You hit like a Sucker.',
+      'was-using-that-turn': 'Excuse me, I was USING that turn.',
+      'hope-you-stub-your-toe': 'I hope you stub your toe. Twice.',
+      'warm-pillow': 'May your pillow be warm on both sides.',
+      'wet-socks': 'May your socks always be slightly wet.',
+      'bad-wheel': 'May every cart you push have a bad wheel.',
+      'ice-cream-soup': 'May your ice cream always be soup.',
+      'phone-at-forty': 'I hope your phone dies at 40 percent.',
+      'violence-in-my-game': 'Violence? In my dice game?',
+      'call-a-referee': 'Somebody call a referee!',
+      'therapist-will-hear': 'My therapist is going to hear about you.',
+      'going-to-let-you-win': 'And I was going to let you win.',
+      'im-fine': "I'm fine. This is my fine face.",
+      'no-more-nice-me': "That's it. No more nice me.",
+      'close-to-liking-you': 'I was THIS close to liking you.',
+      'friends-five-seconds-ago': 'We were friends five seconds ago.',
+      'love-rolling-dice': "Joke's on you. I LOVE rolling dice.",
+      'angry-me-rolls-better': 'Angry me rolls better, by the way.',
+      'hands-to-yourself': 'Hands to yourself!',
+      'pet-dogs-with-that-fist': 'You pet dogs with that fist?',
+      'hit-harder-by-kittens': "I've been hit harder by kittens.",
+      'something-in-my-eye': "Didn't hurt. Something's in my eye.",
+      'rolling-out-of-spite': "I'm rolling this next one out of spite.",
+      'where-your-scorecard-lives': 'I know where your scorecard lives.',
+      boo: 'Boo. BOOOOO.',
+      'honk-at-ducklings': "You'd honk at ducklings, wouldn't you?",
+      'feelings-right-there': 'My feelings were sitting RIGHT THERE.',
+      'villain-behavior': 'Villain behavior.',
+      'villain-origin-story': "I'm adding this to my villain origin story.",
+      'off-the-nice-list': "You're off my nice list. In pen.",
+      'just-said-hi': "You could've just said hi.",
+      'some-people-send-flowers': 'Wow. Some people send flowers.',
+      'go-to-your-room': 'Go to your room.',
+      'this-turn-loudly': "Fine. But I'm doing this turn LOUDLY.",
+      'together-at-lunch': "We're not sitting together at lunch.",
+      'return-this-punch': "I'd like to return this punch. No receipt.",
+      'uninvited-from-everything': "You're uninvited from everything.",
+      'kindergarten-teacher': 'Somewhere, your kindergarten teacher sighed.',
+      'telling-on-you': "I'm telling on you.",
+      'powerful-enemy': 'You made a powerful enemy today.',
+      'the-audacity': 'The AUDACITY.',
+      'practice-on-pillows': 'Cute punch. Did you practice on pillows?',
+      'dice-are-furious': "I'm not angry. My dice are furious, though.",
+      'lost-respect-for-your-fist': "I've lost all respect for your fist.",
+    },
+  },
+  {
+    when: ['punched', 'lost-points'],
+    lines: {
+      'liked-that-score': 'I LIKED that score.',
+      'put-my-points-back': 'Put my points back.',
+      'score-going-places': 'That score was going places.',
+      'score-it-again': "I'll just score it again. Watch me.",
+      'moment-of-silence': 'A moment of silence for my score.',
+      'jealous-of-my-points': "You're just jealous of my points.",
+      'barely-knew-those-points': 'I barely got to know those points.',
+      'those-were-my-points': 'Those were mine. I counted them.',
+      'take-it-back': 'Take it back. TAKE IT BACK.',
+    },
+  },
+  {
+    when: ['punched', 'lost-25-or-more'],
+    lines: {
+      'that-was-art': 'That was ART, you vandal.',
+      'so-proud-of-it': 'I was so proud of that one.',
+      'took-a-screenshot': 'I took a screenshot. It still counts.',
+      'whole-personality': 'That turn was my whole personality.',
+      'id-call-that-robbery': "I'd like to report a robbery.",
+      'say-nice-turn': `You couldn't just say "nice turn"?`,
+    },
+  },
+  {
+    when: ['punched', 'lost-a-sucker'],
+    lines: {
+      'that-was-my-sucker': 'That was my SUCKER!',
+      'five-of-a-kind-punched': 'Five of a kind. FIVE. And you punched it.',
+      'beautiful-sucker-animal': 'My beautiful Sucker. You animal.',
+      'never-forgive-you': "I'll never forgive you for that Sucker.",
+      'roll-another-sucker': "Fine. I'll roll another Sucker.",
+      'any-other-turn': 'Any other turn. ANY other turn!',
+      'done-screaming': "I wasn't even done screaming about it.",
+      'sucker-whole-future': 'That Sucker had its whole life ahead of it.',
+      'do-you-have-a-heart': 'Fifty points! Do you even HAVE a heart?',
+    },
+  },
+  {
+    when: ['punched', 'lost-a-sucker', 'i-can-get-even'],
+    lines: {
+      'next-sucker-is-mine': 'The next Sucker you roll is MINE.',
+    },
+  },
+  {
+    when: ['punched', 'lost-a-large-straight'],
+    lines: {
+      'four-furious': 'One, two, three, four, FURIOUS.',
+      'broke-my-straight': 'You broke my straight. You broke ME.',
+      'cut-in-line': 'Five in a row, and you had to cut in line.',
+      'they-looked-happy': 'They were all lined up. They looked happy.',
+    },
+  },
+  {
+    when: ['punched', 'lost-a-full-house'],
+    lines: {
+      'hole-in-my-house': 'You punched a hole in my full house.',
+      'evicted-my-house': 'You just evicted my entire full house.',
+      'vacant-lot': 'My full house is now a vacant lot.',
+    },
+  },
+  {
+    when: ['punched', 'lost-my-bonus'],
+    lines: {
+      'not-the-thirty-five': 'Not the thirty-five. NOT the thirty-five!',
+      'my-bonus': 'My bonus! You punched my BONUS!',
+      'did-math-for-that': 'I did MATH for that bonus.',
+    },
+  },
+  {
+    when: ['punched', 'lost-a-zero'],
+    lines: {
+      'paid-to-delete-a-zero': 'You paid to delete my zero. Thanks!',
+      'that-was-a-zero-genius': 'That was a zero, genius.',
+      'free-do-over': "A free do-over? You shouldn't have.",
+      'fixed-my-worst-turn': 'You fixed my worst turn. Bold strategy.',
+      'swung-at-nothing': 'You swung at nothing. And hit it.',
+    },
+  },
+  {
+    when: ['punched', 'lost-a-sucker-deal'],
+    lines: {
+      'kept-the-token': 'I kept the token, by the way.',
+      'token-and-a-new-turn': 'A free token AND a new turn? Thanks!',
+    },
+  },
+  {
+    when: ['punched', 'hit-at-20-or-less'],
+    lines: {
+      'no-business-landing': 'You had NO business landing that.',
+      'say-it-was-luck': 'Say it was luck. SAY it.',
+      'math-lied': 'The math said I was safe. The math LIED.',
+      'beat-the-odds-to-be-mean': 'You beat the odds just to be mean?',
+    },
+  },
+  {
+    when: ['punched', 'hit-at-60-or-more'],
+    lines: {
+      'toddler-lands-that': 'With those odds, a toddler lands that.',
+      'great-odds-so-brave': 'Ooh, great odds. So brave.',
+    },
+  },
+  {
+    when: ['punched', 'hit-by-counterpunch'],
+    lines: {
+      'i-swing-i-miss': 'I swing, I miss, and you do THIS?',
+      'decency-to-miss': 'I had the decency to miss.',
+      'at-a-discount': 'You hit me at a DISCOUNT?',
+    },
+  },
+  {
+    when: ['punched', 'hit-by-revenge-punch'],
+    lines: {
+      'had-that-coming-still': 'Okay, I had that coming. STILL.',
+      'my-good-eye': 'An eye for an eye? That was my GOOD eye.',
+      'couldnt-let-it-go': "You just couldn't let it go, could you?",
+    },
+  },
+  {
+    when: ['punched', 'punched-again'],
+    lines: {
+      again: 'AGAIN?! You punched me AGAIN?!',
+      'other-hobbies': 'Do you have any other hobbies?',
+      'not-a-punching-bag': "I'm not a punching bag. Common mistake.",
+      'what-did-i-do': "What did I ever do to you? Don't answer.",
+      'doing-this-every-turn': 'Are we doing this EVERY turn?',
+    },
+  },
+  {
+    when: ['punched', 'was-losing-anyway'],
+    lines: {
+      'losing-just-fine': 'I was losing just fine without your help.',
+      'winning-why-punch': "You're WINNING. Why are you punching me?",
+      'kicked-while-down': 'I was already down. Who punches DOWN?',
+    },
+  },
+  {
+    when: ['punched', 'still-winning'],
+    lines: {
+      'still-winning-sucker': "I'm STILL winning, Sucker.",
+      'nice-punch-still-losing': "Nice punch. You're still losing.",
+      'missed-my-lead': 'You punched my turn and missed my lead.',
+      'fair-or-with-a-punch': "Can't beat me fair OR with a punch.",
+      'somebodys-scared': "Somebody's scared of me.",
+    },
+  },
+  {
+    when: ['punched', 'lost-the-lead'],
+    lines: {
+      'passed-you-so-you-punched': 'I passed you, so you punched me. Mature.',
+      'touch-nothing': 'Enjoy first place. Touch nothing.',
+      'stole-my-lead': 'That was my LEAD, you thief.',
+      'first-for-five-minutes': 'Let me have first place for FIVE minutes.',
+    },
+  },
+  {
+    when: ['punched', 'punched-my-last-box'],
+    lines: {
+      'on-my-last-turn': 'On my LAST turn?! Who DOES that?',
+      'put-the-dice-away': "I was DONE. I'd already put the dice away.",
+    },
+  },
+  {
+    when: ['punched', 'they-cant-afford-another'],
+    lines: {
+      'cant-afford-another': "You can't afford another one. I checked.",
+      'round-two-shame': 'Not enough tokens for round two? Shame.',
+    },
+  },
+  {
+    when: ['punched', 'they-spent-their-last-token'],
+    lines: {
+      'broke-and-mean': "Now you're broke AND mean.",
+      'last-token-on-me': 'Your last token, on ME? I feel special.',
+    },
+  },
+  {
+    when: ['punched', 'i-can-get-even'],
+    lines: {
+      'next-turn-is-mine': 'Your next good turn is MINE.',
+      'revenge-is-on-sale': "Revenge punches are on sale. I'm buying.",
+      'grudge-i-can-afford': "I've got a grudge, and I can afford it.",
+      'score-big-i-dare-you': 'Score big next turn. I dare you.',
+      'enjoy-your-next-turn': 'Enjoy your next turn. Briefly.',
+      'fist-cleared-its-schedule': 'My fist just cleared its schedule.',
+    },
+  },
+  {
+    when: ['punched', 'i-cant-get-even'],
+    lines: {
+      'do-you-take-iou': "I can't afford revenge. Do you take IOUs?",
+      'wallet-says-no': "I'd hit back, but my wallet says no.",
+    },
+  },
+  {
+    when: ['punched', 'they-gloated'],
+    lines: {
+      'punch-and-a-speech': 'Wow. A punch AND a speech.',
+      'youve-got-jokes': "Oh, and now you've got JOKES?",
+      'fist-pick-that-line': 'Did your fist pick that line, too?',
+      'parking-tickets': "I've read nicer things on parking tickets.",
+      'big-talk': 'Big talk from somebody who has to punch.',
+      'punch-was-better-written': 'The punch was better written.',
+    },
+  },
+  {
+    when: ['punched', 'i-tempted-them'],
+    lines: {
+      'my-big-mouth': 'Me and my big mouth.',
+      'walked-right-into-that': "I walked right into that, didn't I?",
+      'was-being-sarcastic': 'I was being SARCASTIC.',
+      'stop-talking': 'Note to self: stop talking.',
+    },
+  },
+
+  // ------------------------------------------ My turn after a punched one
+  {
+    when: ['replayed-a-punch', 'replay-beat-it'],
+    lines: {
+      'punch-made-it-better': 'Your punch made it BETTER. Thanks!',
+      'best-punch-i-ever-took': 'Best punch I ever took.',
+      'punch-was-a-gift': "That punch was a gift. I'm keeping it.",
+      'thank-you-card': "I'm sending your fist a thank-you card.",
+      'left-the-last-one-alone': "You should've left the last one alone.",
+      'fist-on-my-team': 'Your fist is on MY team now.',
+    },
+  },
+  {
+    when: ['replayed-a-punch', 'replay-fell-short'],
+    lines: {
+      'had-more-before': 'I had MORE before you showed up.',
+      'last-one-was-better': 'The last one was better. You ruined it.',
+      'happy-now': 'Happy now? Look what you made me score.',
+      'want-my-old-turn-back': 'I want my old turn back.',
+      'fist-owes-an-apology': 'Your fist owes my scorecard an apology.',
+      'punched-the-talent-out': 'You punched the talent right out of me.',
+    },
+  },
+  {
+    when: ['replayed-a-punch', 'replay-sucker-again'],
+    lines: {
+      'made-another-sucker': 'You punched my Sucker. I made another.',
+      'only-had-one-sucker': 'Did you think I only had one Sucker?',
+    },
+  },
+  {
+    when: ['replayed-a-punch', 'replay-sucker-again', 'they-can-punch'],
+    lines: {
+      'punch-that-one-too': "Punch that one, too. I'll make more.",
+    },
+  },
 ] as const satisfies readonly LineGroup[];
 
 type KeysOf<Lines> = Lines extends unknown ? keyof Lines : never;
@@ -702,6 +1058,7 @@ const playScenarios: ReadonlySet<TauntFact> = new Set([
   'full-house',
   'punch-landed',
   'punch-missed',
+  'punched',
   'scratch',
   'straight',
   'sucker-roll',
@@ -709,9 +1066,17 @@ const playScenarios: ReadonlySet<TauntFact> = new Set([
 
 // The server's check. It only turns down a taunt about a different play: the
 // finer facts choose what the app deals, and an older app that deals from an
-// older list must still be able to send.
+// older list must still be able to send. A punched player gets one reply, so an
+// ordinary taunt that arrives just after the punch must not use it up.
 export function isTauntAvailableForScenario(tauntId: TauntId, scenario: TauntScenario) {
-  return Boolean(tauntsById.get(tauntId)?.when.every((fact) => !playScenarios.has(fact) || fact === scenario));
+  const when = tauntsById.get(tauntId)?.when;
+  if (!when || (scenario === 'punched' && !when.includes('punched'))) return false;
+  return when.every((fact) => !playScenarios.has(fact) || fact === scenario);
+}
+
+// Whether a taunt about a turn invited the punch it got.
+export function doesTauntInvitePunch(tauntId: TauntId) {
+  return Boolean(tauntsById.get(tauntId)?.when.includes('they-can-punch'));
 }
 
 export function getTurnTauntScenario({

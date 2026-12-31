@@ -19,6 +19,7 @@ export const rageQuitReplyHandSize = 6;
 const commonPartingShotFacts: readonly PartingShotFact[] = ['won', 'lost', 'tied'];
 const commonTauntFacts: readonly TauntFact[] = [
   'their-move',
+  'punched',
   'good-play',
   'good-score',
   'so-so-score',
@@ -36,12 +37,17 @@ const answerFacts: readonly PartingShotFact[] = [
   'replying',
 ];
 
+// Nothing hurts like losing a Sucker, and then what they said about it.
+const punchReplyFirstFacts: readonly TauntFact[] = ['lost-a-sucker', 'they-gloated'];
+
 export function dealPartingShots(facts: ReadonlySet<PartingShotFact>, options?: DealOptions): PartingShotLine[] {
   return dealLines(partingShotLines, facts, partingShotHandSize, commonPartingShotFacts, answerFacts, options);
 }
 
 export function dealTaunts(facts: ReadonlySet<TauntFact>, options?: DealOptions): Taunt[] {
-  return dealLines(taunts, facts, tauntHandSize, commonTauntFacts, [], options);
+  // A punched player is there to answer the punch, not to trash talk in general.
+  const lines = facts.has('punched') ? taunts.filter((line) => line.when.includes('punched')) : taunts;
+  return dealLines(lines, facts, tauntHandSize, commonTauntFacts, punchReplyFirstFacts, options);
 }
 
 export function dealRageQuitReplies(facts: ReadonlySet<RageQuitReplyFact>, options?: DealOptions): RageQuitReply[] {

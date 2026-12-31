@@ -1,6 +1,6 @@
 import type { Dice, DieValue, GameState, ScoreCategory, SuckerPunchOutcome, TurnSpend } from '../game';
 import type { TauntId, TauntScenario } from '../../shared/taunts';
-import type { TauntPunch } from '../game/lineFacts';
+import type { ErasedTurn, TauntPunch } from '../game/lineFacts';
 import type { PartingShotLineId } from '../../shared/partingShots';
 import type { RageQuitReplyId } from '../../shared/rageQuit';
 
@@ -52,16 +52,25 @@ export type RemoteTaunt = {
   actorId: string;
   createdAt: string;
   id: string;
+  // The play it answers. Null on taunts from before that was kept.
+  scenario: TauntScenario | null;
   tauntId: TauntId;
   turnId: string | null;
 };
 
 export type RemoteTauntOpportunity = {
+  // The turn a punch erased, when the latest turn replayed it.
+  erased: ErasedTurn | null;
   hasTaunted: boolean;
+  // What a punched player had said about the turn before the punch.
+  myEarlierTauntId: TauntId | null;
   // The punch this taunt follows, or null when it follows the player's own turn.
   punch: TauntPunch | null;
   scenario: TauntScenario;
-  source: 'punch' | 'turn';
+  // They threw a punch, were hit by one, or finished a turn.
+  source: 'punch' | 'punched' | 'turn';
+  // The opponent has taunted about this turn.
+  theyTaunted: boolean;
   turnId: string;
 };
 

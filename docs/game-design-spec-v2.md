@@ -297,6 +297,7 @@ After a turn is submitted:
    - Use Sucker Punch against the submitted turn
 3. If Sucker Punch lands:
    - Submitted score is removed
+   - Target may send one canned reply before rolling
    - Target replays the turn
 4. If Sucker Punch is blocked:
    - Submitted score remains

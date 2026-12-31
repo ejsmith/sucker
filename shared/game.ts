@@ -389,6 +389,12 @@ export function addTurnSpend(spend: TurnSpend | undefined, item: 'extraRolls' | 
   return { ...current, [item]: current[item] + 1 };
 }
 
+// Whether a player told to replay a punched turn has yet to start on it. A
+// Mulligan goes back to roll 0, but by then they have rolled.
+export function isReplayUntouched(game: Pick<GameState, 'rollNumber' | 'turnSpend'>): boolean {
+  return game.rollNumber === 0 && !game.turnSpend?.mulligans;
+}
+
 export function getTurnSpendTokens(spend: TurnSpend | null | undefined): number {
   if (!spend) return 0;
   return (

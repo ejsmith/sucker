@@ -26,6 +26,9 @@ test('scenario taunts are unlocked only by the matching play', () => {
   assert.equal(isTauntAvailableForScenario('sucker-punched', 'base'), false);
   assert.equal(isTauntAvailableForScenario('beat-that', 'punch-landed'), true);
   assert.equal(isTauntAvailableForScenario('zero-swagger', 'scratch'), true);
+  assert.equal(isTauntAvailableForScenario('rude', 'punched'), true);
+  assert.equal(isTauntAvailableForScenario('rude', 'base'), false);
+  assert.equal(isTauntAvailableForScenario('beat-that', 'punched'), false);
   // The server leaves the finer facts to the app, and takes lines it no longer deals.
   assert.equal(isTauntAvailableForScenario('look-behind-you', 'base'), true);
   assert.equal(isTauntAvailableForScenario('start-scratching', 'scratch'), true);
