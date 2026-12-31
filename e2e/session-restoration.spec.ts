@@ -379,9 +379,9 @@ for (const failure of ['offline', 'server', 'rate-limited'] as const) {
     await page.goto('/');
     await expect(page.getByText('Hi, Startup Tester')).toBeVisible();
     await expect(page.getByTestId(/^game-card-/)).toHaveCount(2);
-    let available = false;
+    let isAvailable = async () => false;
     await page.route('**/auth/v1/token?**', async (route) => {
-      if (!available) {
+      if (!(await isAvailable())) {
         return failure === 'offline'
           ? route.abort('internetdisconnected')
           : route.fulfill({
@@ -419,11 +419,30 @@ for (const failure of ['offline', 'server', 'rate-limited'] as const) {
     await page.screenshot({ path: testInfo.outputPath(`session-${failure}.png`) });
     fixture.profiles[0].display_name = 'Reconnected Tester';
     if (failure === 'server') {
-      await expect(page.getByTestId('retry-session-button')).toBeEnabled({ timeout: 20_000 });
-      available = true;
-      await page.getByTestId('retry-session-button').click();
+      // The app also reconnects by itself, which removes the button. Keep the
+      // server down until the press lands so that can't happen first.
+      await page.evaluate(() => {
+        document.addEventListener(
+          'click',
+          (event) => {
+            const button = (event.target as Element).closest('[data-testid="retry-session-button"]');
+            if (button && !button.matches(':disabled, [aria-disabled="true"]')) {
+              (window as typeof window & { retryPressed?: boolean }).retryPressed = true;
+            }
+          },
+          true,
+        );
+      });
+      const retryPressed = () =>
+        page.evaluate(() => Boolean((window as typeof window & { retryPressed?: boolean }).retryPressed));
+      isAvailable = retryPressed;
+      // An automatic attempt can disable the button just as it is pressed.
+      await expect(async () => {
+        await page.getByTestId('retry-session-button').click({ timeout: 10_000 });
+        expect(await retryPressed()).toBe(true);
+      }).toPass({ timeout: 20_000 });
     } else {
-      available = true;
+      isAvailable = async () => true;
       if (failure === 'offline') await page.evaluate(() => window.dispatchEvent(new Event('online')));
     }
     await expect(page.getByText('Hi, Reconnected Tester')).toBeVisible({ timeout: 20_000 });
