@@ -24,7 +24,8 @@ forfeits keep the plain Game Over panel.
   - Rematch and Recap. Rage-quit, timed-out, and computer games keep Rematch
     and Stats.
 - **Trash-talk sheet.** A bottom sheet with the other player's line on top, if
-  they have spoken, and your four dealt lines as radio options. Send stays
+  they have spoken, or the result if they haven't, and four dealt lines as
+  radio options, a new four each time it opens. Send stays
   disabled until a line is picked, since there is no undo. Cancel, the
   backdrop, Android back, or Escape on the web closes it, and a failed send
   says so in the sheet.
@@ -71,15 +72,13 @@ forfeits keep the plain Game Over panel.
 
 - **Canned lines only.** Same approach as taunts and Rage Quit replies, so there
   is still no moderation surface (see `community-leaderboards.md`). Lines live in
-  `shared/partingShots.ts`: separate winner, loser, and tie lists.
+  `shared/partingShotLines.ts`; see Canned Lines below.
 - **One last word each.** A player sends one line, and that's it. A game holds at
   most two lines, in the order sent.
-- **A random hand.** Each player is offered four lines drawn from the list for
-  their result. The draw is seeded by game and player, so it differs from game
-  to game but can't be redrawn by reopening the sheet or switching devices. The
-  server accepts any line for the player's result, so growing the lists can't
-  break an older app whose draw comes out differently. Never remove a line id:
-  older games still show it, and older apps may still send it.
+- **A random hand.** Opening the sheet deals four lines that fit how this game
+  went for this player. Reopening it deals another four, except while a line is
+  on its way. If the opponent speaks while the sheet is open, it deals again,
+  with an answer to them first.
 - **Rage Quit keeps its own rule.** The quitter never gets the last word, and
   the single Rage Quit reply stays as is. Rage-quit games show no recap on the
   Game Over panel.
@@ -97,6 +96,32 @@ forfeits keep the plain Game Over panel.
   the recipient blocked is kept and shows in the recap, but it sends no push and never brings
   the game back to the recipient's list. A result still waiting there stays.
   The sender isn't told.
+
+## Canned Lines
+
+Taunts, last words, and Rage Quit replies all work the same way.
+
+- **Catalogs.** `shared/taunts.ts`, `shared/partingShotLines.ts`, and
+  `shared/rageQuit.ts` hold the lines in groups. Each group lists the facts
+  that must all be true before its lines are offered, such as `won` with
+  `by-one`, or `punch-missed` with `missed-at-60-or-more`.
+- **Facts.** `src/game/lineFacts.ts` works out what is true right now: the
+  result and margin, feats, tokens, the turn just played, the punch just
+  thrown, the standings, and what the opponent said. Facts from the recap
+  (feats, punches, ratings) only count once it has loaded.
+- **Dealing.** `src/game/dealLines.ts` deals four last words, six taunts, or six
+  replies at random. Up to half are about this moment and the rest are general.
+  Lines this device was offered lately come last, so hands rarely repeat.
+- **The server is lenient on purpose.** It checks only that a last word fits the
+  player's result, a taunt fits the kind of play, and a reply exists. The app
+  picks by the finer facts, so growing the lists can't break an older app.
+- **Adding a line.** It must be true every time its facts are, sound like the
+  right player on its own, and be teasing, never cruel. If it needs more to be
+  true, add a fact. `tests/cannedLines.test.cjs` checks length, repeats, and
+  that hands stay full.
+- **Never remove a line id or change its meaning.** Old games still show it, and
+  older apps may still send it. Add `'retired'` to its group's facts to stop
+  offering it.
 
 ## Recap
 
@@ -179,10 +204,12 @@ the story. The Punches row counts punches only, not the retired Sucker Blocker.
   `state.partingShots` through `commit_game_move`, whose version check keeps
   one line per player race-safe across devices, as with Rage Quit replies.
 - `shared/partingShots.ts` is mirrored into `supabase/functions/_shared`;
-  `tests/partingShots.test.cjs` keeps the copies in step.
+  `tests/partingShots.test.cjs` keeps the copies in step. The line catalogs
+  import nothing, so the function shares those files as they are.
+- **Deploy `game-action` before a client that offers new lines.** The function
+  turns down ids it doesn't know.
 - `src/ui/GameRecap.tsx` has the Game Over panel's parts and the recap tabs'
-  contents; `src/multiplayer/gameRecap.ts`
-  loads it, through `useGameRecap`, which Game Over and the Game Recap page
+  contents; `src/multiplayer/gameRecap.ts` loads them, through `useGameRecap`, which Game Over and the Game Recap page
   share, with a small in-session cache. `src/game/recapHighlights.ts` picks
   the Game Over highlights. During the game's own Game Over, parting
   shots come from the live game, so new ones appear without a reload.

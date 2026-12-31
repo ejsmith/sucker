@@ -199,9 +199,16 @@ export async function getRemoteTauntOpportunity(
     }
 
     if (action.action_type === 'sucker_punch') {
+      const landed = values.landed !== false;
       return {
         hasTaunted,
-        scenario: values.landed === false ? 'punch-missed' : 'punch-landed',
+        punch: {
+          chancePercent: typeof values.chancePercent === 'number' ? values.chancePercent : null,
+          isCounterPunch: values.isCounterPunch === true,
+          isRevengePunch: values.isRevengePunch === true,
+          landed,
+        },
+        scenario: landed ? 'punch-landed' : 'punch-missed',
         source: 'punch',
         turnId: turn.id,
       };
@@ -213,6 +220,7 @@ export async function getRemoteTauntOpportunity(
 
     return {
       hasTaunted,
+      punch: null,
       scenario: getTurnTauntScenario({
         category: turn.category,
         dice: turn.dice,

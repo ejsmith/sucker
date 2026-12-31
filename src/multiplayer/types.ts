@@ -1,5 +1,6 @@
 import type { Dice, DieValue, GameState, ScoreCategory, SuckerPunchOutcome, TurnSpend } from '../game';
 import type { TauntId, TauntScenario } from '../../shared/taunts';
+import type { TauntPunch } from '../game/lineFacts';
 import type { PartingShotLineId } from '../../shared/partingShots';
 import type { RageQuitReplyId } from '../../shared/rageQuit';
 
@@ -57,6 +58,8 @@ export type RemoteTaunt = {
 
 export type RemoteTauntOpportunity = {
   hasTaunted: boolean;
+  // The punch this taunt follows, or null when it follows the player's own turn.
+  punch: TauntPunch | null;
   scenario: TauntScenario;
   source: 'punch' | 'turn';
   turnId: string;

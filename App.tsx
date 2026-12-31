@@ -48,6 +48,9 @@ import {
   type ComputerTurnResult,
   type LocalPendingTurn,
 } from './src/game/computer';
+import { dealPartingShots, dealTaunts } from './src/game/dealLines';
+import { getPartingShotFacts, getTauntFacts } from './src/game/lineFacts';
+import { dealAndRemember, loadDealtLines } from './src/multiplayer/dealtLines';
 import { describeTurnSpend } from './src/game/turnSpend';
 import { reportError, reportErrorMessage, setMonitoringGame } from './src/monitoring/exceptionless';
 import type { DieValue, GameState, ScoreCategory, SuckerPunchOutcome } from './src/game';
@@ -135,12 +138,18 @@ import { CategoryTileFace, lowerCategories, upperCategories } from './src/ui/Cat
 import { GameLayoutContext, useGameLayout } from './src/ui/gameLayoutContext';
 import { rageQuitRematchCooldownMs, RageQuitDialog } from './src/ui/RageQuit';
 import { getTableFlipBoardStyle, getTableFlipTrayStyle, runTableFlip, TableFlipDebris } from './src/ui/TableFlip';
-import { getRageQuitReplyText, rageQuitReplies, type RageQuitReplyId } from './shared/rageQuit';
-import { getPartingShotHand, type PartingShotLineId } from './shared/partingShots';
+import { getRageQuitReplyText, type RageQuitReplyId } from './shared/rageQuit';
+import {
+  getPartingShotResult,
+  hasOpponentSpoken,
+  type PartingShotLine,
+  type PartingShotLineId,
+} from './shared/partingShots';
 import { useGameRecap } from './src/multiplayer/useGameRecap';
 import { describeGameResult } from './src/game/gameResult';
 import { GameOverHighlights, LastWord, PartingShotSheet, RatingChange } from './src/ui/GameRecap';
 import { GameOverRecap, type RecapTab } from './src/ui/GameRecapPage';
+import { RageQuitReplies } from './src/ui/RageQuitReplies';
 import { useHaptics } from './src/haptics/HapticsProvider';
 import { bonusVisualColors } from './src/ui/bonusVisuals';
 import { CloseIcon } from './src/ui/ControlIcon';
@@ -154,7 +163,7 @@ import {
   type SuckerStatAction,
   type SuckerStatTurn,
 } from './shared/stats';
-import { getTauntText, getTauntsForScenario, type TauntId } from './shared/taunts';
+import { getTauntText, type Taunt, type TauntId } from './shared/taunts';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 type ScoreFlyDie = {
@@ -616,6 +625,10 @@ export function RemoteGameScreen({
 
   const refreshRemoteGameRef = useRef<{ refresh: () => Promise<void>; invalidate: () => void } | null>(null);
   const retryRemoteLoadRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    void loadDealtLines();
+  }, []);
 
   useEffect(() => {
     setMonitoringGame(gameId);
@@ -1516,6 +1529,7 @@ export function LocalGameScreen({
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const { play: playHaptic, cancel: cancelHaptics } = useHaptics();
   const [isTauntPickerOpen, setIsTauntPickerOpen] = useState(false);
+  const [tauntHand, setTauntHand] = useState<Taunt[]>([]);
   const [isSendingTaunt, setIsSendingTaunt] = useState(false);
   const [sentTauntTurnId, setSentTauntTurnId] = useState<string | null>(null);
   const [pendingIncomingTaunt, setPendingIncomingTaunt] = useState<RemoteTaunt | null>(null);
@@ -1529,6 +1543,11 @@ export function LocalGameScreen({
   const [isSendingRageReply, setIsSendingRageReply] = useState(false);
   const [isSendingPartingShot, setIsSendingPartingShot] = useState(false);
   const [partingShotSheetGameId, setPartingShotSheetGameId] = useState<string | null>(null);
+  // The lines on offer, and whether they were dealt as an answer.
+  const [partingShotDeal, setPartingShotDeal] = useState<{ hand: PartingShotLine[]; isAnswer: boolean }>({
+    hand: [],
+    isAnswer: false,
+  });
   const [recapPageGameId, setRecapPageGameId] = useState<string | null>(null);
   const [recapPageInitialTab, setRecapPageInitialTab] = useState<RecapTab>('scorecard');
   const [partingShotFailed, setPartingShotFailed] = useState(false);
@@ -1700,8 +1719,6 @@ export function LocalGameScreen({
     !isRemoteBusy &&
     !isSendingTaunt,
   );
-  const tauntScenario = remoteTauntOpportunity?.scenario ?? 'base';
-  const availableTaunts = getTauntsForScenario(tauntScenario);
   const activePlayerViewIndex = currentPlayer.id === homePlayer.id ? 0 : 1;
   const canPlaySelected =
     selectedCategory !== null &&
@@ -1848,12 +1865,12 @@ export function LocalGameScreen({
   // its buttons don't change under the player's finger when the server catches up.
   const showRecap = Boolean(isRemoteGame && gameOverVisible && !rageQuit && !timedOut);
   const recapGameId = showRecap && isRemoteGameFinished ? game.id : null;
-  const partingShotHand = isRemoteGameFinished && myProfileId ? getPartingShotHand(game, myProfileId) : null;
+  const canSayLastWord = Boolean(isRemoteGameFinished && myProfileId && getPartingShotResult(game, myProfileId));
   // Set when a send fails. The game stays busy while the app retries a line that
   // lost its connection, so until that ends the line may still go through.
   const isPartingShotQueued = partingShotFailed && isRemoteBusy;
   const isRecapOverlayOpen =
-    showRecap && (recapPageGameId === game.id || (Boolean(partingShotHand) && partingShotSheetGameId === game.id));
+    showRecap && (recapPageGameId === game.id || (canSayLastWord && partingShotSheetGameId === game.id));
   // The recap page and the last-word sheet sit inside the game screen, so the
   // Game Over panel and the board behind them are hidden from screen readers
   // one by one while either is open.
@@ -1875,7 +1892,7 @@ export function LocalGameScreen({
   // Once the line lands, now or after a retry, the open sheet and the button
   // that opened it are gone, so land on the line just sent. A web heading can't
   // take focus, so web goes to the Recap button beside it.
-  const isPartingShotSent = showRecap && isRemoteGameFinished && !partingShotHand && partingShotSheetGameId === game.id;
+  const isPartingShotSent = showRecap && isRemoteGameFinished && !canSayLastWord && partingShotSheetGameId === game.id;
   useEffect(() => {
     if (!isPartingShotSent) return;
     const frame = requestAnimationFrame(() =>
@@ -1883,6 +1900,27 @@ export function LocalGameScreen({
     );
     return () => cancelAnimationFrame(frame);
   }, [isPartingShotSent]);
+
+  const dealLastWords = useCallback(() => {
+    if (!myProfileId) return;
+    const facts = getPartingShotFacts(game, myProfileId, currentRecap);
+    setPartingShotDeal({
+      hand: dealAndRemember((options) => dealPartingShots(facts, options)),
+      isAnswer: facts.has('replying'),
+    });
+  }, [currentRecap, game, myProfileId]);
+
+  // The other player spoke while the sheet was open, so lines dealt for going
+  // first no longer fit. A line already on its way stays.
+  const isLastWordDealStale =
+    canSayLastWord &&
+    partingShotSheetGameId === game.id &&
+    !isSendingPartingShot &&
+    !isPartingShotQueued &&
+    partingShotDeal.isAnswer !== hasOpponentSpoken(game.partingShots, homePlayer.id);
+  useEffect(() => {
+    if (isLastWordDealStale) dealLastWords();
+  }, [dealLastWords, isLastWordDealStale]);
 
   useEffect(() => {
     if (!rageQuitGameId) {
@@ -3460,6 +3498,7 @@ export function LocalGameScreen({
   function openPartingShotSheet() {
     // A line still waiting to send keeps its notice.
     setPartingShotFailed((failed) => failed && isRemoteBusy);
+    if (!isPartingShotQueued) dealLastWords();
     setPartingShotSheetGameId(game.id);
   }
 
@@ -3766,6 +3805,19 @@ export function LocalGameScreen({
       liveGameRef.current = nextGame;
       return nextGame;
     });
+  }
+
+  function openTauntPicker() {
+    if (!remoteTauntOpportunity || !remoteLastTurn || !myProfileId) return;
+    const facts = getTauntFacts({
+      canRespond: remoteStatus === 'response_window',
+      game,
+      playerId: myProfileId,
+      punch: remoteTauntOpportunity.punch,
+      turn: remoteLastTurn,
+    });
+    setTauntHand(dealAndRemember((options) => dealTaunts(facts, options)));
+    setIsTauntPickerOpen(true);
   }
 
   async function handleSendTaunt(tauntId: TauntId) {
@@ -4099,7 +4151,7 @@ export function LocalGameScreen({
               accessibilityHint="Opens a list of trash-talking taunts"
               accessibilityLabel="Pick a taunt"
               accessibilityRole="button"
-              onPress={() => setIsTauntPickerOpen(true)}
+              onPress={openTauntPicker}
               style={({ pressed }) => [
                 styles.tauntMenuButton,
                 {
@@ -4223,7 +4275,7 @@ export function LocalGameScreen({
                   </Pressable>
                 </View>
                 <View style={[styles.tauntOptions, { gap: gameLayout.unit(7), marginTop: gameLayout.unit(9) }]}>
-                  {availableTaunts.map((taunt) => (
+                  {tauntHand.map((taunt) => (
                     <Pressable
                       accessibilityLabel={`Send taunt: ${taunt.text}`}
                       accessibilityRole="button"
@@ -5106,45 +5158,13 @@ export function LocalGameScreen({
                       </View>
                     ) : (
                       !didIRageQuit && (
-                        <View style={{ gap: gameLayout.unit(6) }} testID="rage-quit-replies">
-                          <Text
-                            maxFontSizeMultiplier={1.2}
-                            style={[styles.rageQuitRepliesLabel, { fontSize: gameLayout.unit(11) }]}
-                          >
-                            SEND ONE INSULT
-                          </Text>
-                          <View style={[styles.rageQuitReplyOptions, { gap: gameLayout.unit(6) }]}>
-                            {rageQuitReplies.map((reply) => (
-                              <Pressable
-                                accessibilityLabel={`Send insult: ${reply.text}`}
-                                disabled={isSendingRageReply}
-                                key={reply.id}
-                                onPress={() => void handleRageQuitReply(reply.id)}
-                                style={({ pressed }) => [
-                                  styles.rageQuitReplyOption,
-                                  {
-                                    borderRadius: gameLayout.unit(8),
-                                    minHeight: Math.max(40, gameLayout.unit(40)),
-                                    paddingHorizontal: gameLayout.unit(6),
-                                  },
-                                  pressed && styles.pressed,
-                                  isSendingRageReply && styles.disabledButton,
-                                ]}
-                                testID={`rage-quit-reply-${reply.id}`}
-                              >
-                                <Text
-                                  adjustsFontSizeToFit
-                                  maxFontSizeMultiplier={1.2}
-                                  minimumFontScale={0.75}
-                                  numberOfLines={1}
-                                  style={[styles.rageQuitReplyText, { fontSize: gameLayout.unit(13) }]}
-                                >
-                                  {reply.text}
-                                </Text>
-                              </Pressable>
-                            ))}
-                          </View>
-                        </View>
+                        <RageQuitReplies
+                          game={game}
+                          isSending={isSendingRageReply}
+                          key={game.id}
+                          onSend={(replyId) => void handleRageQuitReply(replyId)}
+                          unit={gameLayout.unit}
+                        />
                       )
                     )}
                   </View>
@@ -5240,7 +5260,7 @@ export function LocalGameScreen({
                     />
                     <LastWord
                       buttonRef={partingShotButtonRef}
-                      canSend={Boolean(partingShotHand)}
+                      canSend={canSayLastWord}
                       home={homePlayer}
                       onOpenSheet={openPartingShotSheet}
                       opponentName={opponentPlayer.name}
@@ -5329,17 +5349,18 @@ export function LocalGameScreen({
                   viewerId={homePlayer.id}
                 />
               )}
-              {showRecap && partingShotHand && partingShotSheetGameId === game.id && (
+              {showRecap && canSayLastWord && partingShotSheetGameId === game.id && (
                 <PartingShotSheet
                   home={homePlayer}
                   failed={partingShotFailed}
                   isQueued={isPartingShotQueued}
                   isSending={isSendingPartingShot}
-                  key={game.id}
+                  key={`${game.id}:${partingShotDeal.isAnswer}`}
                   onClose={() => closePartingShotSheet()}
                   onSend={(lineId) => void handlePartingShot(lineId)}
                   opponentName={opponentPlayer.name}
-                  lines={partingShotHand}
+                  lines={partingShotDeal.hand}
+                  result={gameOverTitle}
                   shots={game.partingShots ?? []}
                   unit={gameLayout.unit}
                 />
@@ -7808,34 +7829,6 @@ const styles = StyleSheet.create({
     color: '#8F3B10',
     fontFamily: gameFontExtraBold,
     textAlign: 'center',
-  },
-  rageQuitRepliesLabel: {
-    color: '#FFB000',
-    fontFamily: gameFontBlack,
-    fontWeight: '900',
-    letterSpacing: 1,
-    textAlign: 'center',
-  },
-  rageQuitReplyOptions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-  },
-  rageQuitReplyOption: {
-    alignItems: 'center',
-    backgroundColor: '#F12D22',
-    borderColor: '#FFB000',
-    borderWidth: 2,
-    flexBasis: '47%',
-    flexGrow: 1,
-    justifyContent: 'center',
-  },
-  rageQuitReplyText: {
-    color: '#FFD329',
-    fontFamily: gameFontBlack,
-    fontWeight: '900',
-    textShadowColor: '#050505',
-    textShadowOffset: { width: 1, height: 1 },
-    textShadowRadius: 0,
   },
   gameOverScoreBox: {
     alignItems: 'center',

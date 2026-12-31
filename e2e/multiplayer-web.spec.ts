@@ -913,9 +913,9 @@ test('taunt picker stays connected to the avatar without moving the scorecard', 
   await expect(alicePage.getByTestId('next-turns-dialog')).toHaveCount(0);
   await expect(menuButton).toHaveCount(0);
   await expect(alicePage.getByTestId('taunt-picker')).toBeVisible();
-  await expect(alicePage.getByTestId('taunt-option-sucker')).toBeVisible();
-  await expect(alicePage.getByTestId('taunt-option-name-of-game')).toBeVisible();
-  await expect(alicePage.getByTestId('taunt-option-beat-that')).toBeVisible();
+  const tauntOptions = alicePage.locator('[data-testid^="taunt-option-"]');
+  await expect(tauntOptions).toHaveCount(6);
+  const firstHand = await tauntOptions.allTextContents();
   const [panelBox, pointerBox] = await Promise.all([
     alicePage.getByTestId('taunt-picker-panel').boundingBox(),
     alicePage.getByTestId('taunt-picker-pointer').boundingBox(),
@@ -931,8 +931,12 @@ test('taunt picker stays connected to the avatar without moving the scorecard', 
   await alicePage.getByTestId('taunt-picker-close-button').click();
   await expect(alicePage.getByTestId('next-turns-dialog')).toBeVisible();
 
+  // Opening the picker again deals other lines.
   await menuButton.click();
-  await alicePage.getByTestId('taunt-option-punch-me').click();
+  await expect(tauntOptions).toHaveCount(6);
+  const secondHand = await tauntOptions.allTextContents();
+  expect(secondHand.filter((text) => firstHand.includes(text))).toEqual([]);
+  await tauntOptions.first().click();
   await expect(alicePage.getByTestId('taunt-picker')).toHaveCount(0);
   await expect(alicePage.getByTestId('next-turns-dialog')).toBeVisible();
   await expect(menuButton).toHaveCount(0);
@@ -944,7 +948,7 @@ test('taunt picker stays connected to the avatar without moving the scorecard', 
   await expect(bobPage.getByTestId('score-dice-overlay')).toBeVisible();
   await expect(bobPage.getByTestId('received-taunt')).toHaveCount(0);
   await expect(bobPage.getByTestId('score-dice-overlay')).toHaveCount(0, { timeout: 5_000 });
-  await expect(bobPage.getByTestId('received-taunt')).toContainText('Punch me. I dare you.');
+  await expect(bobPage.getByTestId('received-taunt')).toContainText(secondHand[0]);
   await expect(bobPage.getByTestId('dismiss-taunt')).toBeVisible();
   const [receivedPointerBox, opponentAvatarBox] = await Promise.all([
     bobPage.getByTestId('received-taunt-pointer').boundingBox(),
@@ -1468,10 +1472,10 @@ test('rage quit flips the table, hands the opponent the win, and salts the quitt
     expect(saved.state.rageQuit).toEqual({ playerId: bob.id });
 
     await expect(alicePage.getByTestId('game-over-title')).toHaveText('Victory by Tantrum!', { timeout: 15_000 });
-    await alicePage.getByTestId('rage-quit-reply-need-tissue').click();
-    await expect(alicePage.getByTestId('rage-quit-reply')).toContainText('Need a tissue?');
+    const insult = await sendRageQuitReply(alicePage);
+    await expect(alicePage.getByTestId('rage-quit-reply')).toContainText(insult);
     await expect(alicePage.getByTestId('rage-quit-replies')).toHaveCount(0);
-    await expect(bobPage.getByTestId('rage-quit-reply')).toContainText('Need a tissue?', { timeout: 15_000 });
+    await expect(bobPage.getByTestId('rage-quit-reply')).toContainText(insult, { timeout: 15_000 });
     await expect(bobPage.getByTestId('game-over-rematch-button')).toContainText('Quit quitting', { timeout: 8_000 });
 
     // The salt is public: Bob wears it in his own lobby and in Alice's history.
@@ -1526,8 +1530,8 @@ test('a finished game stays in the games list until its result is seen', async (
     await expect(alicePage.getByTestId(`game-status-${gameId}`)).toHaveText('They rage quit');
     await expect(alicePage.getByTestId(`game-hint-${gameId}`)).toHaveText('Tap to send an insult.');
     await alicePage.getByTestId(`game-card-${gameId}`).click();
-    await alicePage.getByTestId('rage-quit-reply-need-tissue').click();
-    await expect(alicePage.getByTestId('rage-quit-reply')).toContainText('Need a tissue?');
+    const insult = await sendRageQuitReply(alicePage);
+    await expect(alicePage.getByTestId('rage-quit-reply')).toContainText(insult);
     await alicePage.getByTestId('game-over-close-button').click();
     await expect(alicePage.getByTestId(`game-card-${gameId}`)).toHaveCount(0);
     await alicePage.getByTestId('completed-games-button').click();
@@ -1535,9 +1539,9 @@ test('a finished game stays in the games list until its result is seen', async (
 
     // The insult puts the game back in Bob's list until he reads it.
     await showLobby(bobPage);
-    await expect(bobPage.getByTestId(`game-hint-${gameId}`)).toHaveText('Alice E2E: “Need a tissue?”');
+    await expect(bobPage.getByTestId(`game-hint-${gameId}`)).toHaveText(`Alice E2E: “${insult}”`);
     await bobPage.getByTestId(`game-card-${gameId}`).click();
-    await expect(bobPage.getByTestId('rage-quit-reply')).toContainText('Need a tissue?', { timeout: 15_000 });
+    await expect(bobPage.getByTestId('rage-quit-reply')).toContainText(insult, { timeout: 15_000 });
     await bobPage.getByTestId('game-over-close-button').click();
     await expect(bobPage.getByTestId(`game-card-${gameId}`)).toHaveCount(0);
     await expect.poll(loadSeen).toEqual({ [alice.id]: true, [bob.id]: true });
@@ -2041,6 +2045,14 @@ async function createAcceptedGame(creatorPage: Page, joinerPage: Page) {
   // The challenged player goes first, so the joiner challenges the creator.
   const { game } = await invokeTestGameAction(joiner, { type: 'create_game', opponentProfileId: creator.id });
   return game.id;
+}
+
+// Sends the first insult offered, and returns it.
+async function sendRageQuitReply(page: Page) {
+  const reply = page.locator('[data-testid^="rage-quit-reply-"]').first();
+  const insult = await reply.innerText();
+  await reply.click();
+  return insult;
 }
 
 async function openGameFromNotification(page: Page, gameId: string) {
