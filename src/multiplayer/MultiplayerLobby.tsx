@@ -56,7 +56,7 @@ import { canJabGame } from './jab';
 import { getWaitStartedAt, sortActiveGames } from './gameOrder';
 import { getWinnerId, startingSuckerTokens, totalScore } from '../game';
 import { getPhoneStageStyle, shouldFillWebViewport } from '../ui/phoneStage';
-import { PlayerProfilePage, StatsPage } from '../ui/StatsPage';
+import { PlayerProfilePage, StatsPage, type PlayerProfileSection } from '../ui/StatsPage';
 import { useAppActivity } from '../ui/useAppActivity';
 import { runWithCleanup } from '../ui/runWithCleanup';
 import { startRecoveryRefresh } from './gameRefresh';
@@ -78,7 +78,7 @@ import {
   type LeaderboardRow,
 } from './community';
 import { LeaderboardPanel } from './CommunityPages';
-import { PastGameView, type PastGameTab } from '../ui/PastGame';
+import { GameRecapPage, type RecapTab } from '../ui/GameRecapPage';
 
 type SearchProfile = Awaited<ReturnType<typeof searchProfiles>>[number];
 type HeadToHeadStatsSnapshot = Awaited<ReturnType<typeof getHeadToHeadStats>>;
@@ -240,11 +240,12 @@ export function MultiplayerLobby({
     avatarUrl: string | null;
     name: string | null;
     returnPage: LobbyPage;
+    section?: PlayerProfileSection;
   }>({ avatarUrl: null, name: null, returnPage: 'community' });
   // A finished game opened from a leaderboard score.
   const [pastGame, setPastGame] = useState<{ gameId: string; subjectId: string } | null>(null);
   // The Game Recap tab, kept while a player profile is open on top of it.
-  const [pastGameTab, setPastGameTab] = useState<PastGameTab>('scorecard');
+  const [pastGameTab, setPastGameTab] = useState<RecapTab>('scorecard');
   // A game screen asks for a leaderboard through the route. Adjust state while
   // rendering, as React recommends for props that drive state.
   const [handledLeaderboardRequest, setHandledLeaderboardRequest] = useState<LeaderboardBoard | null>(null);
@@ -1312,10 +1313,11 @@ export function MultiplayerLobby({
   function openPlayerProfile(
     player: { avatarUrl: string | null; id: string; name: string | null },
     returnPage: LobbyPage,
+    section?: PlayerProfileSection,
   ) {
     setMessage(null);
     setPlayerProfileId(player.id);
-    setPlayerProfileOrigin({ avatarUrl: player.avatarUrl, name: player.name, returnPage });
+    setPlayerProfileOrigin({ avatarUrl: player.avatarUrl, name: player.name, returnPage, section });
     setPage('playerProfile');
   }
 
@@ -1438,10 +1440,59 @@ export function MultiplayerLobby({
     );
   }
 
+  // Stats, profiles, and the recap fill the stage inside the safe area, like
+  // they do over a game.
+  const fullStageStyle = [
+    lobbyStyles.fullStage,
+    {
+      bottom: safeAreaInsets.bottom,
+      left: safeAreaInsets.left,
+      right: safeAreaInsets.right,
+      top: safeAreaInsets.top,
+    },
+  ];
+  const recapMessage = message ?? error;
+  const recapNotice = (
+    <>
+      {renderConnectionNotice()}
+      {recapMessage ? <Text style={lobbyStyles.message}>{recapMessage}</Text> : null}
+    </>
+  );
+
+  if (page === 'completedGameDetail' && selectedCompletedGame) {
+    return renderShell(
+      <View key="completedGameDetail" style={fullStageStyle}>
+        <GameRecapPage
+          backLabel="Back to Completed Games"
+          footer={
+            <CompletedGameActions
+              game={selectedCompletedGame}
+              isBusy={isBusy || isLoading}
+              onOpenGame={onOpenGame}
+              onRematchGame={handleRematchGame}
+              profileId={activeProfileId}
+            />
+          }
+          gameId={selectedCompletedGame.id}
+          initialTab={pastGameTab}
+          isBusy={isBusy || isLoading}
+          key={selectedCompletedGame.id}
+          notice={recapNotice}
+          onBack={() => setPage('completedGames')}
+          onOpenHeadToHead={() => void handleOpenCompletedGameStats(selectedCompletedGame)}
+          onOpenPlayer={(player) => openPlayerProfile(player, 'completedGameDetail')}
+          onTabChange={setPastGameTab}
+          updatedAt={selectedCompletedGame.updated_at}
+          viewerId={activeProfileId}
+        />
+      </View>,
+      false,
+    );
+  }
+
   if (page === 'completedGameDetail') {
     return renderShell(
       <ScrollView
-        key="completedGameDetail"
         contentContainerStyle={[lobbyStyles.scrollContent, scrollSafeAreaStyle]}
         showsVerticalScrollIndicator={false}
         style={lobbyStyles.scroll}
@@ -1449,36 +1500,12 @@ export function MultiplayerLobby({
         <SuckerLobbyTitle />
         {renderConnectionNotice()}
         <ScreenHeader title="Game Recap" onBack={() => setPage('completedGames')} />
-
-        {selectedCompletedGame ? (
-          <PastGameView
-            footer={
-              <CompletedGameActions
-                game={selectedCompletedGame}
-                isBusy={isBusy || isLoading}
-                onOpenGame={onOpenGame}
-                onOpenStats={(game) => void handleOpenCompletedGameStats(game)}
-                onRematchGame={handleRematchGame}
-                profileId={activeProfileId}
-              />
-            }
-            gameId={selectedCompletedGame.id}
-            key={selectedCompletedGame.id}
-            onOpenPlayer={(player) => openPlayerProfile(player, 'completedGameDetail')}
-            onTabChange={setPastGameTab}
-            tab={pastGameTab}
-            updatedAt={selectedCompletedGame.updated_at}
-            viewerId={activeProfileId}
-          />
-        ) : (
-          <View style={lobbyStyles.panel}>
-            <View style={lobbyStyles.emptyState}>
-              <Text style={lobbyStyles.emptyTitle}>Game not found</Text>
-              <Text style={lobbyStyles.emptyBody}>Refresh completed games and try again.</Text>
-            </View>
+        <View style={lobbyStyles.panel}>
+          <View style={lobbyStyles.emptyState}>
+            <Text style={lobbyStyles.emptyTitle}>Game not found</Text>
+            <Text style={lobbyStyles.emptyBody}>Refresh completed games and try again.</Text>
           </View>
-        )}
-
+        </View>
         {(isBusy || isLoading) && <ActivityIndicator color="#FFD329" />}
         {(message || error) && <Text style={lobbyStyles.message}>{message ?? error}</Text>}
       </ScrollView>,
@@ -1492,7 +1519,7 @@ export function MultiplayerLobby({
 
     if (selectedCompletedGame && me && opponent) {
       return renderShell(
-        <View style={lobbyStyles.fullPageContent} testID="completed-game-stats-safe-host">
+        <View style={fullStageStyle} testID="completed-game-stats-safe-host">
           <StatsPage
             currentOpponentAvatarUrl={profileAvatars[opponent.id]}
             currentOpponentName={opponent.name}
@@ -1584,35 +1611,32 @@ export function MultiplayerLobby({
 
   if (page === 'pastGame' && pastGame) {
     return renderShell(
-      <ScrollView
-        key="pastGame"
-        contentContainerStyle={[lobbyStyles.scrollContent, scrollSafeAreaStyle]}
-        showsVerticalScrollIndicator={false}
-        style={lobbyStyles.scroll}
-        testID="leaderboard-game-page"
-      >
-        <SuckerLobbyTitle />
-        {renderConnectionNotice()}
-        <ScreenHeader title="Game Recap" onBack={() => setPage('community')} />
-        <PastGameView
+      <View key="pastGame" style={fullStageStyle} testID="leaderboard-game-page">
+        <GameRecapPage
+          backLabel="Back to Hall of Suckers"
           gameId={pastGame.gameId}
+          initialTab={pastGameTab}
           key={pastGame.gameId}
+          notice={recapNotice}
+          onBack={() => setPage('community')}
+          onOpenHeadToHead={(opponent) => openPlayerProfile(opponent, 'pastGame', 'headToHead')}
           onOpenPlayer={(player) => openPlayerProfile(player, 'pastGame')}
           onTabChange={setPastGameTab}
           subjectId={pastGame.subjectId}
-          tab={pastGameTab}
           viewerId={activeProfileId}
         />
-      </ScrollView>,
+      </View>,
+      false,
     );
   }
 
   if (page === 'playerProfile' && playerProfileId) {
     const blockedPlayer = blockedPlayers?.find((candidate) => candidate.id === playerProfileId);
     return renderShell(
-      <View style={lobbyStyles.fullPageContent} testID="player-profile-safe-host">
+      <View style={fullStageStyle} testID="player-profile-safe-host">
         <PlayerProfilePage
           currentUserProfileId={profileId ?? undefined}
+          initialSection={playerProfileOrigin.section}
           nestedBackHandlerRef={completedGameStatsBackHandler}
           onClose={() => setPage(playerProfileOrigin.returnPage)}
           onOpenLeaderboard={openLeaderboard}
@@ -3198,21 +3222,19 @@ function CompletedGameActions({
   game,
   isBusy,
   onOpenGame,
-  onOpenStats,
   onRematchGame,
   profileId,
 }: {
   game: RemoteGameRow;
   isBusy: boolean;
   onOpenGame: (gameId: string) => void;
-  onOpenStats: (game: RemoteGameRow) => void;
   onRematchGame: (game: RemoteGameRow) => void;
   profileId: string;
 }) {
   const canSpeak = Boolean(getPartingShotPool(game.state, profileId));
   const theySpoke = hasOpponentSpoken(game.state.partingShots, profileId);
   return (
-    <View style={lobbyStyles.completedDetailActionsStack}>
+    <View style={lobbyStyles.completedDetailActions}>
       {canSpeak && (
         <Pressable
           accessibilityLabel={theySpoke ? 'Fire back with your last word' : 'Say your last word'}
@@ -3226,36 +3248,22 @@ function CompletedGameActions({
           ]}
           testID={`last-word-completed-detail-${game.id}`}
         >
-          <Text style={lobbyStyles.lastWordButtonText}>💬 {theySpoke ? 'Fire back' : 'Say your last word'}</Text>
+          <Text style={lobbyStyles.lastWordButtonText}>💬 {theySpoke ? 'Fire back' : 'Last word'}</Text>
         </Pressable>
       )}
-      <View style={lobbyStyles.completedDetailActions}>
-        <Pressable
-          disabled={isBusy}
-          onPress={() => void onOpenStats(game)}
-          style={({ pressed }) => [
-            lobbyStyles.completedStatsButton,
-            isBusy && lobbyStyles.primaryButtonDisabled,
-            pressed && lobbyStyles.pressed,
-          ]}
-          testID={`stats-completed-detail-${game.id}`}
-        >
-          <Text style={lobbyStyles.completedStatsText}>Head-to-head</Text>
-        </Pressable>
-        <Pressable
-          disabled={isBusy}
-          onPress={() => void onRematchGame(game)}
-          style={({ pressed }) => [
-            lobbyStyles.primaryButton,
-            lobbyStyles.completedDetailActionButton,
-            isBusy && lobbyStyles.primaryButtonDisabled,
-            pressed && lobbyStyles.pressed,
-          ]}
-          testID={`rematch-completed-detail-${game.id}`}
-        >
-          <Text style={lobbyStyles.primaryButtonText}>Rematch</Text>
-        </Pressable>
-      </View>
+      <Pressable
+        disabled={isBusy}
+        onPress={() => void onRematchGame(game)}
+        style={({ pressed }) => [
+          lobbyStyles.primaryButton,
+          lobbyStyles.completedDetailActionButton,
+          isBusy && lobbyStyles.primaryButtonDisabled,
+          pressed && lobbyStyles.pressed,
+        ]}
+        testID={`rematch-completed-detail-${game.id}`}
+      >
+        <Text style={lobbyStyles.primaryButtonText}>Rematch</Text>
+      </Pressable>
     </View>
   );
 }
@@ -3804,6 +3812,7 @@ const lobbyStyles = StyleSheet.create({
   },
   completedDetailActionButton: {
     flex: 1,
+    height: 48,
     width: 'auto',
   },
   lastWordLine: {
@@ -3818,12 +3827,9 @@ const lobbyStyles = StyleSheet.create({
   lastWordSpeaker: {
     fontWeight: '900',
   },
-  completedDetailActionsStack: {
-    gap: 8,
-    width: '100%',
-  },
   lastWordButton: {
     alignItems: 'center',
+    flex: 1,
     borderColor: '#FFD329',
     borderRadius: 10,
     borderStyle: 'dashed',
@@ -3858,26 +3864,6 @@ const lobbyStyles = StyleSheet.create({
   completedRematchText: {
     color: '#210505',
     fontSize: 12,
-    fontWeight: '900',
-    textTransform: 'uppercase',
-  },
-  completedStatsButton: {
-    alignItems: 'center',
-    backgroundColor: '#3A0A05',
-    borderColor: '#FFD329',
-    borderRadius: 10,
-    borderWidth: 2,
-    flex: 1,
-    height: 60,
-    justifyContent: 'center',
-    shadowColor: '#050505',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.35,
-    shadowRadius: 0,
-  },
-  completedStatsText: {
-    color: '#FFD329',
-    fontSize: 16,
     fontWeight: '900',
     textTransform: 'uppercase',
   },
@@ -4534,10 +4520,8 @@ const lobbyStyles = StyleSheet.create({
     backgroundColor: '#DFF7A8',
     borderColor: '#2F8F3E',
   },
-  fullPageContent: {
-    flex: 1,
-    position: 'relative',
-    width: '100%',
+  fullStage: {
+    position: 'absolute',
   },
   scroll: {
     width: '100%',

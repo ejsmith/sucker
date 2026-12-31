@@ -7,7 +7,6 @@ import {
   getProfileRecentGames,
   getProfileStats,
   type ProfileRecentGame,
-  type ProfileRecentGamePlayer,
   type ProfileStats,
 } from '../multiplayer/stats';
 import { getProfilesByIds } from '../multiplayer/profiles';
@@ -23,9 +22,10 @@ import {
   type PlayerRanking,
 } from '../multiplayer/community';
 import { PlayerFeatsCard, PlayerRankingsCard } from '../multiplayer/CommunityPages';
-import { formatGameDate, PastGameView, type PastGameTab } from './PastGame';
+import type { RecapProfile } from '../multiplayer/gameRecap';
 import { focusAccessibilityTarget, type AccessibilityTargetRef } from './accessibilityFocus';
 import { BackChevronIcon, CloseIcon } from './ControlIcon';
+import { formatGameDate, GameRecapPage, type RecapTab } from './GameRecapPage';
 import { PlayerAvatar } from './PlayerAvatar';
 import { formatRecord } from './statsFormat';
 import { Pressable } from './Pressable';
@@ -276,10 +276,10 @@ type PlayerCommunity = {
 };
 
 type PlayerStatsPageName = 'detail' | 'games' | 'stats';
-type PlayerProfileSection = 'defeats' | 'feats' | 'headToHead' | 'ranks' | 'stats';
+export type PlayerProfileSection = 'defeats' | 'feats' | 'headToHead' | 'ranks' | 'stats';
 
 type PlayerStatsRoute = {
-  gameTab: PastGameTab;
+  gameTab: RecapTab;
   games: ProfileRecentGame[];
   page: PlayerStatsPageName;
   profile: PlayerStatsProfile;
@@ -313,6 +313,7 @@ async function loadPlayerStatsProfile(
 // Opens the same player profile shown from completed games, starting from only an id.
 export function PlayerProfilePage({
   currentUserProfileId,
+  initialSection,
   nestedBackHandlerRef,
   onClose,
   onOpenLeaderboard,
@@ -322,6 +323,7 @@ export function PlayerProfilePage({
   profileName,
 }: {
   currentUserProfileId?: string;
+  initialSection?: PlayerProfileSection;
   nestedBackHandlerRef?: MutableRefObject<(() => void) | null>;
   onClose: () => void;
   onOpenLeaderboard?: (board: LeaderboardBoard) => void;
@@ -361,6 +363,7 @@ export function PlayerProfilePage({
       <PlayerStatsPage
         currentUserProfileId={currentUserProfileId}
         initialProfile={loaded.profile}
+        initialSection={initialSection}
         key={profileId}
         nestedBackHandlerRef={nestedBackHandlerRef}
         onClose={onClose}
@@ -418,6 +421,7 @@ export function PlayerProfilePage({
 function PlayerStatsPage({
   currentUserProfileId,
   initialProfile,
+  initialSection = 'stats',
   nestedBackHandlerRef,
   onClose,
   onOpenLeaderboard,
@@ -425,6 +429,7 @@ function PlayerStatsPage({
 }: {
   currentUserProfileId?: string;
   initialProfile: PlayerStatsProfile;
+  initialSection?: PlayerProfileSection;
   nestedBackHandlerRef?: MutableRefObject<(() => void) | null>;
   onClose: () => void;
   onOpenLeaderboard?: (board: LeaderboardBoard) => void;
@@ -437,8 +442,8 @@ function PlayerStatsPage({
   const [page, setPage] = useState<PlayerStatsPageName>('stats');
   const [routeStack, setRouteStack] = useState<PlayerStatsRoute[]>([]);
   const [selectedGame, setSelectedGame] = useState<ProfileRecentGame | null>(null);
-  const [gameTab, setGameTab] = useState<PastGameTab>('scorecard');
-  const [section, setSection] = useState<PlayerProfileSection>('stats');
+  const [gameTab, setGameTab] = useState<RecapTab>('scorecard');
+  const [section, setSection] = useState<PlayerProfileSection>(initialSection);
   const [community, setCommunity] = useState<PlayerCommunity | null>(null);
   // Whether the viewer blocked the visible player. Stale while another player loads.
   const [block, setBlock] = useState<{ blocked: boolean; profileId: string } | null>(null);
@@ -531,7 +536,7 @@ function PlayerStatsPage({
     );
   }
 
-  async function openPlayer(player: Pick<ProfileRecentGamePlayer, 'avatarUrl' | 'id' | 'name'>) {
+  async function openPlayer(player: RecapProfile, nextSection: PlayerProfileSection) {
     if (playerNavigationPendingRef.current) return;
     playerNavigationPendingRef.current = true;
 
@@ -553,7 +558,7 @@ function PlayerStatsPage({
         setGames([]);
         setSelectedGame(null);
         setPage('stats');
-        setSection('stats');
+        setSection(nextSection);
       },
       (profileError: unknown) => {
         finishNavigation();
@@ -564,11 +569,16 @@ function PlayerStatsPage({
   }
 
   // Back from a profile opened off this game returns to the game.
-  function openOwnProfileFromGame() {
+  function openPlayerFromGame(player: RecapProfile, nextSection: PlayerProfileSection = 'stats') {
+    if (player.id !== visibleProfile.id) {
+      void openPlayer(player, nextSection);
+      return;
+    }
+    // This is already their profile; show it rather than load a copy.
     setRouteStack((stack) => [...stack, { gameTab, games, page, profile: visibleProfile, section, selectedGame }]);
     setSelectedGame(null);
     setPage('stats');
-    setSection('stats');
+    setSection(nextSection);
   }
 
   const goBack = useCallback(() => {
@@ -666,6 +676,42 @@ function PlayerStatsPage({
       />
     ) : null;
 
+  if (page === 'detail' && selectedGame) {
+    return (
+      <View
+        accessibilityLabel={`${visibleProfile.name} ${title}`}
+        accessibilityViewIsModal
+        onAccessibilityEscape={goBack}
+        role="dialog"
+        style={[styles.statsOverlay, styles.recapOverlay]}
+        testID="player-stats-page-overlay"
+      >
+        <GameRecapPage
+          backLabel={`Back from ${title}`}
+          backRef={backButtonRef}
+          gameId={selectedGame.gameId}
+          initialTab={gameTab}
+          isBusy={isLoading}
+          key={selectedGame.gameId}
+          notice={
+            message ? (
+              <Text maxFontSizeMultiplier={statsMaxFontSizeMultiplier} style={styles.statsEmptyBody}>
+                {message}
+              </Text>
+            ) : null
+          }
+          onBack={goBack}
+          onClose={onClose}
+          onOpenHeadToHead={(opponent) => openPlayerFromGame(opponent, 'headToHead')}
+          onOpenPlayer={(player) => openPlayerFromGame(player)}
+          onTabChange={setGameTab}
+          subjectId={visibleProfile.id}
+          viewerId={currentUserProfileId ?? null}
+        />
+      </View>
+    );
+  }
+
   return (
     <View
       accessibilityLabel={`${visibleProfile.name} ${title}`}
@@ -732,34 +778,6 @@ function PlayerStatsPage({
             setPage('detail');
           }}
         />
-      )}
-      {page === 'detail' && selectedGame && (
-        <ScrollView
-          contentContainerStyle={styles.statsScrollContent}
-          showsVerticalScrollIndicator={false}
-          style={styles.statsScroll}
-        >
-          <PastGameView
-            gameId={selectedGame.gameId}
-            key={selectedGame.gameId}
-            onOpenPlayer={
-              isLoading
-                ? undefined
-                : (player) =>
-                    // This is already their profile; show it rather than load a copy.
-                    player.id === visibleProfile.id ? openOwnProfileFromGame() : void openPlayer(player)
-            }
-            onTabChange={setGameTab}
-            subjectId={visibleProfile.id}
-            tab={gameTab}
-            viewerId={currentUserProfileId ?? null}
-          />
-          {message ? (
-            <Text maxFontSizeMultiplier={statsMaxFontSizeMultiplier} style={styles.statsEmptyBody}>
-              {message}
-            </Text>
-          ) : null}
-        </ScrollView>
       )}
     </View>
   );
@@ -2124,6 +2142,10 @@ const styles = StyleSheet.create({
     right: 0,
     top: 0,
     zIndex: 100,
+  },
+  // The recap page brings its own padding.
+  recapOverlay: {
+    padding: 0,
   },
   statsScroll: {
     flex: 1,

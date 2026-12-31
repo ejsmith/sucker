@@ -48,7 +48,6 @@ import {
   type ComputerTurnResult,
   type LocalPendingTurn,
 } from './src/game/computer';
-import { buildTrashTalk } from './src/game/trashTalk';
 import { describeTurnSpend } from './src/game/turnSpend';
 import { reportError, reportErrorMessage, setMonitoringGame } from './src/monitoring/exceptionless';
 import type { DieValue, GameState, ScoreCategory, SuckerPunchOutcome } from './src/game';
@@ -128,7 +127,7 @@ import {
 import { StatsPage } from './src/ui/StatsPage';
 import type { LeaderboardBoard } from './src/multiplayer/community';
 import { PlayerAvatar } from './src/ui/PlayerAvatar';
-import { focusAccessibilityTarget } from './src/ui/accessibilityFocus';
+import { focusAccessibilityTarget, type AccessibilityTargetRef } from './src/ui/accessibilityFocus';
 import { RulesDialog } from './src/ui/RulesDialog';
 import { DieFace } from './src/ui/DieFace';
 import { createBoxShadowStyle, usesLegacyAndroidShadowFallback } from './src/ui/boxShadow';
@@ -140,7 +139,8 @@ import { getRageQuitReplyText, rageQuitReplies, type RageQuitReplyId } from './s
 import { getPartingShotHand, type PartingShotLineId } from './shared/partingShots';
 import { useGameRecap } from './src/multiplayer/useGameRecap';
 import { describeGameResult } from './src/game/gameResult';
-import { GameOverHighlights, LastWord, PartingShotSheet, RatingChange, RecapPage } from './src/ui/GameRecap';
+import { GameOverHighlights, LastWord, PartingShotSheet, RatingChange } from './src/ui/GameRecap';
+import { GameOverRecap, type RecapTab } from './src/ui/GameRecapPage';
 import { useHaptics } from './src/haptics/HapticsProvider';
 import { bonusVisualColors } from './src/ui/bonusVisuals';
 import { CloseIcon } from './src/ui/ControlIcon';
@@ -1530,6 +1530,7 @@ export function LocalGameScreen({
   const [isSendingPartingShot, setIsSendingPartingShot] = useState(false);
   const [partingShotSheetGameId, setPartingShotSheetGameId] = useState<string | null>(null);
   const [recapPageGameId, setRecapPageGameId] = useState<string | null>(null);
+  const [recapPageInitialTab, setRecapPageInitialTab] = useState<RecapTab>('scorecard');
   const [partingShotFailed, setPartingShotFailed] = useState(false);
   // Rage-quit games end with the table flipped away. Each device watches it once.
   const [tableFlip, setTableFlip] = useState<{ gameId: string; status: 'checking' | 'flipping' | 'done' } | null>(null);
@@ -1567,7 +1568,10 @@ export function LocalGameScreen({
   const lastWordsRef = useRef<ViewRef | null>(null);
   const homeAvatarButtonRef = useRef<ViewRef | null>(null);
   const opponentAvatarButtonRef = useRef<ViewRef | null>(null);
-  const statsReturnFocusTarget = useRef<'gameOver' | 'homeAvatar' | 'menu' | 'opponentAvatar'>('menu');
+  const recapPlayerButtonRefs = useRef<Record<string, AccessibilityTargetRef | null>>({});
+  const statsReturnFocusTarget = useRef<
+    'gameOver' | 'homeAvatar' | 'menu' | 'opponentAvatar' | { recapPlayerId: string }
+  >('menu');
   const statsNestedBackHandler = useRef<(() => void) | null>(null);
   const boardRef = useRef<ViewRef | null>(null);
   const rollZoneRef = useRef<ViewRef | null>(null);
@@ -3464,6 +3468,11 @@ export function LocalGameScreen({
     requestAnimationFrame(() => focusAccessibilityTarget(partingShotButtonRef.current));
   }
 
+  function openRecapPage(initialTab: RecapTab) {
+    setRecapPageInitialTab(initialTab);
+    setRecapPageGameId(game.id);
+  }
+
   function closeRecapPage() {
     setRecapPageGameId(null);
     requestAnimationFrame(() => focusAccessibilityTarget(gameOverRecapButtonRef.current));
@@ -3535,8 +3544,12 @@ export function LocalGameScreen({
     void refreshVisibleStats();
   }
 
-  function handleOpenPlayerStats(target: 'me' | 'opponent') {
-    statsReturnFocusTarget.current = target === 'me' ? 'homeAvatar' : 'opponentAvatar';
+  function handleOpenPlayerStats(target: 'me' | 'opponent', from: 'board' | 'recapPlayer' = 'board') {
+    if (from === 'recapPlayer') {
+      statsReturnFocusTarget.current = { recapPlayerId: (target === 'me' ? homePlayer : opponentPlayer).id };
+    } else {
+      statsReturnFocusTarget.current = target === 'me' ? 'homeAvatar' : 'opponentAvatar';
+    }
     setIsMenuOpen(false);
     setPlayerStatsTarget(target);
     setShowStatsPage(true);
@@ -3551,13 +3564,15 @@ export function LocalGameScreen({
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         const target =
-          returnFocusTarget === 'gameOver'
-            ? gameOverStatsButtonRef.current
-            : returnFocusTarget === 'homeAvatar'
-              ? homeAvatarButtonRef.current
-              : returnFocusTarget === 'opponentAvatar'
-                ? opponentAvatarButtonRef.current
-                : menuButtonRef.current;
+          typeof returnFocusTarget === 'object'
+            ? recapPlayerButtonRefs.current[returnFocusTarget.recapPlayerId]
+            : returnFocusTarget === 'gameOver'
+              ? gameOverStatsButtonRef.current
+              : returnFocusTarget === 'homeAvatar'
+                ? homeAvatarButtonRef.current
+                : returnFocusTarget === 'opponentAvatar'
+                  ? opponentAvatarButtonRef.current
+                  : menuButtonRef.current;
         focusAccessibilityTarget(target);
       });
     });
@@ -5216,7 +5231,7 @@ export function LocalGameScreen({
                     <GameOverHighlights
                       home={homePlayer}
                       maxShown={3}
-                      onOpenRecap={() => setRecapPageGameId(game.id)}
+                      onOpenRecap={() => openRecapPage('feats')}
                       onRetry={retryRecap}
                       opponent={opponentPlayer}
                       recap={currentRecap}
@@ -5275,7 +5290,7 @@ export function LocalGameScreen({
                   <Pressable
                     accessibilityLabel={showRecap ? 'Open the game recap' : 'View game stats'}
                     accessibilityRole="button"
-                    onPress={() => (showRecap ? setRecapPageGameId(game.id) : handleOpenStats('gameOver'))}
+                    onPress={() => (showRecap ? openRecapPage('scorecard') : handleOpenStats('gameOver'))}
                     ref={showRecap ? gameOverRecapButtonRef : gameOverStatsButtonRef}
                     style={({ pressed }) => [
                       styles.gameOverSecondaryButton,
@@ -5295,25 +5310,23 @@ export function LocalGameScreen({
                 </View>
               </View>
               {showRecap && recapPageGameId === game.id && (
-                <RecapPage
+                <GameOverRecap
                   canDismiss={!showStatsPage}
-                  home={homePlayer}
-                  homeScore={homeScore}
-                  onClose={closeRecapPage}
-                  onOpenStats={() => handleOpenStats('gameOver')}
+                  failed={recapFailed}
+                  game={game}
+                  headToHeadRef={gameOverStatsButtonRef}
+                  initialTab={recapPageInitialTab}
+                  onBack={closeRecapPage}
+                  onOpenHeadToHead={() => handleOpenStats('gameOver')}
+                  onOpenPlayer={(player) =>
+                    handleOpenPlayerStats(player.id === homePlayer.id ? 'me' : 'opponent', 'recapPlayer')
+                  }
                   onRetry={retryRecap}
-                  opponent={opponentPlayer}
-                  opponentScore={opponentScore}
+                  playerRef={(playerId, node) => {
+                    recapPlayerButtonRefs.current[playerId] = node;
+                  }}
                   recap={currentRecap}
-                  recapFailed={recapFailed}
-                  statsButtonRef={gameOverStatsButtonRef}
-                  trashTalk={buildTrashTalk({
-                    game,
-                    nameOf: (playerId) => (playerId === homePlayer.id ? 'You' : opponentPlayer.name),
-                    taunts: currentRecap?.taunts ?? [],
-                    turns: currentRecap?.turns ?? [],
-                  })}
-                  unit={gameLayout.unit}
+                  viewerId={homePlayer.id}
                 />
               )}
               {showRecap && partingShotHand && partingShotSheetGameId === game.id && (
