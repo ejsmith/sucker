@@ -390,9 +390,9 @@ Game Over: Last Words And Game Recap
 Details live in docs/end-game-recap.md.
 
 - After a played-out multiplayer game, each player may send one canned last word, picked from four lines dealt for their result (win, loss, or tie). There is no free text and no undo. Forfeited games (rage quit or timeout) get no last words; Rage Quit keeps its single reply.
-- The Game Over panel shows the result and margin, rating changes, highlight feats, and both last words. Recap opens the Tale of the Tape: punches, moments, token spending, feats and defeats, and the game's trash talk.
+- The Game Over panel shows the result and margin, rating changes, highlight feats, and both last words. Recap opens the Tale of the Tape, in tabs: the final scorecard; punches, moments, and token spending; feats and defeats; and the game's trash talk.
 - When the opponent's turn cost tokens, the turn reveal adds one factual line about it ("Spent 4 tokens on 2 Extra Rolls and a Mulligan.", "Burned 3 tokens for nothing."). It never guesses what the player was going for.
-- Any finished multiplayer game opens as a Game Recap page from Completed Games, a leaderboard score, or a player's recent games: the matchup, the final scorecard, the Tale of the Tape, and the trash talk. Finished games are visible to every signed-in player; games in progress are not.
+- Any finished multiplayer game opens the same Tale of the Tape page from Completed Games, a leaderboard score, or a player's recent games. Finished games are visible to every signed-in player; games in progress are not.
 
 ⸻
 

@@ -28,40 +28,38 @@ forfeits keep the plain Game Over panel.
   disabled until a line is picked, since there is no undo. Cancel, the
   backdrop, Android back, or Escape on the web closes it, and a failed send
   says so in the sheet.
-- **Recap page ("Tale of the Tape").** A full page over the panel that may
-  scroll. Rows where neither player did anything are left out. It shows scores
-  and rating changes, mirrored bars for Punches, Moments, and Tokens, every feat
-  and defeat by owner, the game's trash talk, and a Head-to-head stats button.
-  While more is below, a fade and a "More ↓" button sit at the bottom (phones
-  hide the scroll bar until you scroll); native also flashes the scroll bar.
+- **Recap page ("Tale of the Tape").** One page for any finished multiplayer
+  game, the same from every way in: Recap on the Game Over panel, Completed
+  Games, a This Week or All Time leaderboard score ("See game ›"), or a
+  player's Recent games.
+  - On top: the result ("You won by 142!", "Bob won by 9.", "Bob rage quit.")
+    and date, then both players with avatar, salt, final score (the winner's in
+    gold), and rating change. Tapping a player opens their profile; back
+    returns to the game on the same tab. Tapping the player whose profile you
+    came from shows that profile without loading a copy. You are "You" when you
+    played.
+  - Tabs, so it isn't one long scroll. **Scorecard**: the game screen's own
+    category tiles with both players' boxes, the better score in each row in
+    gold, a +50 badge on Sucker bonuses, the upper bonus (or progress toward
+    63), and the totals, in rows sized to fit the phone. **Stats**: mirrored
+    bars for Punches, Moments, and Tokens, and a Head-to-head stats button on
+    games you played. Rows where neither player did anything are left out.
+    **Feats**: every feat and defeat by owner. **Trash Talk**: below.
+  - It opens on Scorecard; "+N more in the recap" on the Game Over panel opens
+    Feats. A busy game's tab may still scroll. There is no scroll bar; while
+    more is below, a fade and a "More ↓" button sit at the bottom.
+  - Opened from Completed Games, it adds Rematch and, on a game you can still
+    speak on, "Last word" (or "Fire back"), which opens the game screen.
+  - A game seen earlier in the session shows at once while a fresh copy loads;
+    a failed load offers Try again.
+  - Your side is on the left when you played. Otherwise the subject's side is:
+    the leaderboard player, or the profile you came from.
 - **Games list and Completed Games.** Every row of a finished game shows both
   players' last words, in the order said (`💬 You: "Scoreboard, Sucker."`, `💬 Them: "I demand a recount."`). A
   game a last word brought back to the games list shows them in place of its
   hint. Players often rematch before the other side has spoken, so this is
   where a late line, and the way to answer it, is found; the rematch itself
   never shows lines from another game.
-- **Completed Games.** Opened from there, a game you can still speak on adds
-  "Say your last word" (or "Fire back"), which opens the game screen.
-- **Game Recap page.** Any finished multiplayer game, opened from Completed
-  Games, a This Week or All Time leaderboard score ("See game ›"), or a
-  player's Recent games. One page in all three places:
-  - A matchup card: both players with avatar, final score (the winner's in
-    gold), and rating change, then the result ("You won by 142!", "Bob won by
-    9.", "Bob rage quit.") and date. Tapping a player opens their profile; back
-    returns to the game on the same tab. Tapping the player whose profile you
-    came from shows that profile without loading a copy; back still returns
-    to the game. You are "You" on the card when you played.
-  - Tabs. **Scorecard**: the game screen's own category tiles with both
-    players' boxes, the better score in each row in gold, a +50 badge on
-    Sucker bonuses, the upper bonus (or progress toward 63), and the totals.
-    The column heads are the players' avatars and names, in the matchup's
-    order. **Recap**: a legend naming each side in its bar color, then the
-    Tale of the Tape numbers and feats. **Trash Talk**: below.
-  - Opened from Completed Games, your own games add Head-to-head and Rematch.
-  - A game seen earlier in the session shows at once while a fresh copy
-    loads; a failed load offers Try again.
-  - Your side is on the left when you played. Otherwise the subject's side is:
-    the leaderboard player, or the profile you came from.
 - **Trash Talk.** Everything said, oldest first, as speech bubbles (the left
   side's on the right, like messages): each taunt with its round and what it
   answered ("Round 7 · after 25 on Full house", "after landing a Sucker
@@ -172,15 +170,18 @@ the story. The Punches row counts punches only, not the retired Sucker Blocker.
   migration-first is safe. Turns scored between the two deploys get
   `scratched = false` and no Wrong Box, so once the function is out, repeat the
   two backfills as described in `docs/multiplayer.md`.
-- `src/ui/PastGame.tsx` is the Game Recap page; `src/ui/CategoryTile.tsx`
-  holds the category tiles it shares with the game screen.
+- `src/ui/GameRecapPage.tsx` is the recap page. `GameRecapPage` loads a game by
+  id; `GameOverRecap` lays the same page over the Game Over panel with the live
+  game. `src/ui/FinalScorecard.tsx` is its scorecard, with the category tiles
+  from `src/ui/CategoryTile.tsx` that the game screen uses.
 - `src/game/turnSpend.ts` writes the spend lines for the turn reveal and recap.
 - `game-action` `parting_shot { gameId, lineId }` appends to
   `state.partingShots` through `commit_game_move`, whose version check keeps
   one line per player race-safe across devices, as with Rage Quit replies.
 - `shared/partingShots.ts` is mirrored into `supabase/functions/_shared`;
   `tests/partingShots.test.cjs` keeps the copies in step.
-- `src/ui/GameRecap.tsx` renders the recap; `src/multiplayer/gameRecap.ts`
+- `src/ui/GameRecap.tsx` has the Game Over panel's parts and the recap tabs'
+  contents; `src/multiplayer/gameRecap.ts`
   loads it, through `useGameRecap`, which Game Over and the Game Recap page
   share, with a small in-session cache. `src/game/recapHighlights.ts` picks
   the Game Over highlights. During the game's own Game Over, parting

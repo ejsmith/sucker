@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type Ref, type RefObject } from 'react';
 import { useIsFocused, useNavigation } from 'expo-router';
-import { BackHandler, Image, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Image, Platform, StyleSheet, Text, View } from 'react-native';
 import { categoryLabels, type PartingShot, type Player } from '../game';
 import type { PlayerGameRecap, ScoredBox } from '../../shared/gameRecap';
 import {
@@ -14,7 +14,6 @@ import { getRecapHighlights } from '../game/recapHighlights';
 import { describeTurnSpend } from '../game/turnSpend';
 import type { PlayerRecapResult, RecapFeat, RemoteGameRecap } from '../multiplayer/gameRecap';
 import { focusAccessibilityTarget, type AccessibilityTargetRef } from './accessibilityFocus';
-import { BackChevronIcon } from './ControlIcon';
 import { Pressable } from './Pressable';
 
 const suckerTokenImage = require('../../assets/sucker-token.png');
@@ -26,7 +25,7 @@ type Unit = (value: number) => number;
 
 // Small print scales with the screen but never below its design size, so it
 // stays readable on the smallest phones.
-function small(unit: Unit, size: number) {
+export function small(unit: Unit, size: number) {
   return Math.max(size, unit(size));
 }
 
@@ -34,7 +33,7 @@ function small(unit: Unit, size: number) {
 // Android back button and the web Escape key close them instead of the game, and
 // the iOS back swipe can't leave the game from under them. A game opened on top
 // of this one (from a notification) keeps its own back button and keys.
-function useDismissOnBack(onClose: () => void, canDismiss = true) {
+export function useDismissOnBack(onClose: () => void, canDismiss = true) {
   const isFocused = useIsFocused();
   const navigation = useNavigation();
   const enabled = canDismiss && isFocused;
@@ -65,7 +64,7 @@ function useDismissOnBack(onClose: () => void, canDismiss = true) {
 
 // On the web, keep keyboard focus inside an open overlay. Tabbing out of either
 // end, or a click on something behind it, brings focus back inside.
-function useWebFocusTrap(ref: RefObject<View | null>, enabled = true) {
+export function useWebFocusTrap(ref: RefObject<View | null>, enabled = true) {
   useEffect(() => {
     if (Platform.OS !== 'web' || !enabled || typeof document === 'undefined') return;
     const keepFocusInside = (event: FocusEvent) => {
@@ -856,15 +855,7 @@ function formatSwings(recap: RemoteGameRecap, home: Player, homeName: string, op
   return `${changes} · Biggest lead: ${leader} by ${recap.biggestLead.points}`;
 }
 
-// The numbers: punches, moments, tokens, then every feat and defeat.
-export function RecapTape({
-  home,
-  homeName,
-  opponent: player,
-  opponentName = player.name,
-  recap,
-  unit,
-}: {
+type TapeProps = {
   home: Player;
   // "You" when the viewer played this game.
   homeName: string;
@@ -873,7 +864,10 @@ export function RecapTape({
   opponentName?: string;
   recap: RemoteGameRecap;
   unit: Unit;
-}) {
+};
+
+// The numbers: punches, moments, and tokens.
+export function RecapStats({ home, homeName, opponent: player, opponentName = player.name, recap, unit }: TapeProps) {
   const opponent = { ...player, name: opponentName };
   const [mine, theirs] = [home, opponent].map((player) => recap.players.find((entry) => entry.playerId === player.id));
   if (!mine || !theirs) return null;
@@ -920,307 +914,79 @@ export function RecapTape({
             ))}
         </View>
       ))}
-      <View style={sectionStyle} testID="recap-page-feats">
-        <Text accessibilityRole="header" maxFontSizeMultiplier={maxFontSizeMultiplier} style={labelStyle}>
-          FEATS & DEFEATS
-        </Text>
-        {[home, opponent].map((player) => {
-          const feats = [...(recap.results[player.id]?.feats ?? [])].sort((left, right) =>
-            left.tone === right.tone ? 0 : left.tone === 'feat' ? -1 : 1,
-          );
-          return (
-            <View key={player.id} style={{ gap: unit(6) }}>
-              <Text
-                maxFontSizeMultiplier={maxFontSizeMultiplier}
-                numberOfLines={1}
-                style={[styles.featOwner, { fontSize: small(unit, 12) }]}
-              >
-                {player.id === home.id ? homeName : player.name}
-              </Text>
-              {feats.length === 0 ? (
-                <Text
-                  maxFontSizeMultiplier={maxFontSizeMultiplier}
-                  style={[styles.quiet, styles.textLeft, { fontSize: small(unit, 12) }]}
-                >
-                  Nothing this game.
-                </Text>
-              ) : (
-                feats.map((feat) => (
-                  <View
-                    accessibilityLabel={`${feat.tone === 'feat' ? 'Feat' : 'Defeat'}: ${feat.name}. ${feat.description}`}
-                    accessible
-                    key={feat.key}
-                    style={[styles.highlightRow, { gap: unit(8) }]}
-                  >
-                    <FeatBadge size={unit(22)} tone={feat.tone} />
-                    <View style={styles.highlightText}>
-                      <Text
-                        maxFontSizeMultiplier={maxFontSizeMultiplier}
-                        style={[
-                          styles.highlightName,
-                          feat.tone === 'defeat' && styles.defeatText,
-                          { fontSize: small(unit, 13), lineHeight: small(unit, 16) },
-                        ]}
-                      >
-                        {feat.name}
-                      </Text>
-                      <Text
-                        maxFontSizeMultiplier={maxFontSizeMultiplier}
-                        style={[
-                          styles.highlightDescription,
-                          { fontSize: small(unit, 11), lineHeight: small(unit, 14) },
-                        ]}
-                      >
-                        {feat.description}
-                      </Text>
-                    </View>
-                  </View>
-                ))
-              )}
-            </View>
-          );
-        })}
-      </View>
     </>
   );
 }
 
-// The full "tale of the tape", opened on purpose from the Game Over panel. It
-// may scroll, like the Stats page.
-export function RecapPage({
-  canDismiss,
-  home,
-  homeScore,
-  onClose,
-  onOpenStats,
-  onRetry,
-  opponent,
-  opponentScore,
-  recap,
-  recapFailed,
-  statsButtonRef,
-  trashTalk,
-  unit,
-}: {
-  // False while Stats is open on top, so back closes Stats first.
-  canDismiss: boolean;
-  home: Player;
-  homeScore: number;
-  onClose: () => void;
-  onOpenStats: () => void;
-  onRetry: () => void;
-  opponent: Player;
-  opponentScore: number;
-  recap: RemoteGameRecap | null;
-  recapFailed: boolean;
-  statsButtonRef: Ref<AccessibilityTargetRef>;
-  trashTalk: TrashTalkEntry[];
-  unit: Unit;
-}) {
-  const backRef = useRef<AccessibilityTargetRef | null>(null);
-  const pageRef = useRef<View | null>(null);
-  const scrollRef = useRef<ScrollView | null>(null);
-  const [scrollExtent, setScrollExtent] = useState({ content: 0, offset: 0, viewport: 0 });
-  const hasMoreBelow =
-    scrollExtent.viewport > 0 && scrollExtent.content - scrollExtent.viewport - scrollExtent.offset > 24;
-  useDismissOnBack(onClose, canDismiss);
-  useWebFocusTrap(pageRef, canDismiss);
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => focusAccessibilityTarget(backRef.current));
-    return () => cancelAnimationFrame(frame);
-  }, []);
-  const loaded = recap?.players.some((entry) => entry.playerId === home.id) ? recap : null;
-  const isLoaded = Boolean(loaded);
-  // Native scroll bars only appear while scrolling; flash them once the
-  // numbers are in.
-  useEffect(() => {
-    if (!isLoaded || Platform.OS === 'web') return;
-    const timer = setTimeout(() => scrollRef.current?.flashScrollIndicators(), 400);
-    return () => clearTimeout(timer);
-  }, [isLoaded]);
+// Every feat and defeat either player earned this game.
+export function RecapFeats({ home, homeName, opponent: player, opponentName = player.name, recap, unit }: TapeProps) {
+  const opponent = { ...player, name: opponentName };
   const labelStyle = [styles.label, styles.sectionLabel, { fontSize: small(unit, 11), marginBottom: unit(2) }];
   const sectionStyle = [styles.section, { borderRadius: unit(10), gap: unit(8), padding: unit(10) }];
 
   return (
-    <View
-      accessibilityLabel="Tale of the Tape"
-      accessibilityViewIsModal
-      aria-modal
-      onAccessibilityEscape={onClose}
-      ref={pageRef}
-      role="dialog"
-      style={[styles.page, { gap: unit(10), padding: unit(14) }]}
-      testID="recap-page"
-    >
-      <View style={[styles.pageHeader, { gap: unit(10) }]}>
-        <Pressable
-          accessibilityLabel="Back to Game Over"
-          accessibilityRole="button"
-          onPress={onClose}
-          ref={backRef}
-          style={({ pressed }) => [
-            styles.backButton,
-            { borderRadius: unit(8), height: Math.max(44, unit(44)), width: Math.max(44, unit(44)) },
-            pressed && styles.pressed,
-          ]}
-          testID="recap-page-back"
-        >
-          <BackChevronIcon size={unit(28)} strokeWidth={4.5} />
-        </Pressable>
-        <Text
-          accessibilityRole="header"
-          maxFontSizeMultiplier={maxFontSizeMultiplier}
-          numberOfLines={1}
-          style={[styles.pageTitle, { fontSize: unit(22) }]}
-        >
-          Tale of the Tape
-        </Text>
-        <View style={{ width: Math.max(44, unit(44)) }} />
-      </View>
-      <View style={[styles.versus, { gap: unit(8) }]} testID="recap-page-versus">
-        {[
-          { name: 'You', player: home, score: homeScore },
-          { name: opponent.name, player: opponent, score: opponentScore },
-        ].map((side, index) => (
-          <View key={side.player.id} style={[styles.versusSide, index === 1 && styles.versusSideRight]}>
+    <View style={sectionStyle} testID="recap-page-feats">
+      <Text accessibilityRole="header" maxFontSizeMultiplier={maxFontSizeMultiplier} style={labelStyle}>
+        FEATS & DEFEATS
+      </Text>
+      {[home, opponent].map((player) => {
+        const feats = [...(recap.results[player.id]?.feats ?? [])].sort((left, right) =>
+          left.tone === right.tone ? 0 : left.tone === 'feat' ? -1 : 1,
+        );
+        return (
+          <View key={player.id} style={{ gap: unit(6) }}>
             <Text
               maxFontSizeMultiplier={maxFontSizeMultiplier}
               numberOfLines={1}
-              style={[styles.versusName, index === 1 && styles.textRight, { fontSize: small(unit, 12) }]}
+              style={[styles.featOwner, { fontSize: small(unit, 12) }]}
             >
-              {side.name}
+              {player.id === home.id ? homeName : player.name}
             </Text>
-            <Text
-              maxFontSizeMultiplier={maxFontSizeMultiplier}
-              style={[styles.versusScore, { fontSize: unit(28), lineHeight: unit(32) }]}
-            >
-              {side.score}
-            </Text>
-            <RatingChange result={recap?.results[side.player.id]} unit={unit} />
-          </View>
-        ))}
-      </View>
-      <View style={styles.pageScroll}>
-        <ScrollView
-          contentContainerStyle={{ gap: unit(10), paddingBottom: unit(8) }}
-          onContentSizeChange={(_width, height) => setScrollExtent((extent) => ({ ...extent, content: height }))}
-          onLayout={(event) => {
-            const viewport = event.nativeEvent.layout.height;
-            setScrollExtent((extent) => ({ ...extent, viewport }));
-          }}
-          onScroll={(event) => {
-            const offset = event.nativeEvent.contentOffset.y;
-            setScrollExtent((extent) => ({ ...extent, offset }));
-          }}
-          ref={scrollRef}
-          scrollEventThrottle={32}
-          style={styles.pageScroll}
-        >
-          {!loaded ? (
-            recapFailed ? (
-              <Pressable
-                accessibilityLabel="The recap got lost in the mail. Try again."
-                accessibilityRole="button"
-                onPress={onRetry}
-                style={({ pressed }) => [styles.pageRetry, pressed && styles.pressed]}
-                testID="recap-page-retry"
-              >
-                <Text
-                  maxFontSizeMultiplier={maxFontSizeMultiplier}
-                  style={[styles.quiet, { fontSize: small(unit, 13) }]}
-                >
-                  The recap got lost in the mail. <Text style={styles.retryText}>Try again</Text>
-                </Text>
-              </Pressable>
-            ) : (
-              <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.quiet, { fontSize: small(unit, 13) }]}>
-                Tallying the damage…
-              </Text>
-            )
-          ) : (
-            <>
-              <RecapTape home={home} homeName="You" opponent={opponent} recap={loaded} unit={unit} />
-              {trashTalk.length > 0 && (
-                <View style={sectionStyle} testID="recap-page-trash-talk">
-                  <Text accessibilityRole="header" maxFontSizeMultiplier={maxFontSizeMultiplier} style={labelStyle}>
-                    TRASH TALK
-                  </Text>
-                  <TrashTalkLog
-                    entries={trashTalk}
-                    home={home}
-                    homeName="You"
-                    opponentName={opponent.name}
-                    unit={unit}
-                  />
-                </View>
-              )}
-            </>
-          )}
-          <Pressable
-            accessibilityLabel="Head-to-head stats"
-            accessibilityRole="button"
-            onPress={onOpenStats}
-            ref={statsButtonRef}
-            style={({ pressed }) => [
-              styles.statsLink,
-              { borderRadius: unit(10), minHeight: Math.max(44, unit(48)) },
-              pressed && styles.pressed,
-            ]}
-            testID="game-over-stats-button"
-          >
-            <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.statsLinkText, { fontSize: unit(16) }]}>
-              Head-to-head stats ›
-            </Text>
-          </Pressable>
-        </ScrollView>
-        {hasMoreBelow && (
-          // Phones show no scrollbar until you scroll, so say there's more.
-          <View pointerEvents="box-none" style={styles.moreBelow}>
-            <View pointerEvents="none" style={[styles.moreBelowFade, { height: unit(48) }]}>
-              {[0.15, 0.4, 0.65, 0.9].map((opacity) => (
-                <View key={opacity} style={[styles.moreBelowBand, { opacity }]} />
-              ))}
-            </View>
-            <Pressable
-              accessibilityLabel="Scroll down for more"
-              accessibilityRole="button"
-              onPress={() =>
-                scrollRef.current?.scrollTo({
-                  animated: true,
-                  y: scrollExtent.offset + scrollExtent.viewport * 0.8,
-                })
-              }
-              // 32 tall plus 6 each way makes a 44 point target.
-              hitSlop={6}
-              style={({ pressed }) => [
-                styles.moreBelowButton,
-                { borderRadius: unit(16), bottom: unit(8), minHeight: 32, paddingHorizontal: unit(14) },
-                pressed && styles.pressed,
-              ]}
-              testID="recap-page-more-below"
-            >
+            {feats.length === 0 ? (
               <Text
                 maxFontSizeMultiplier={maxFontSizeMultiplier}
-                style={[styles.moreBelowText, { fontSize: small(unit, 12) }]}
+                style={[styles.quiet, styles.textLeft, { fontSize: small(unit, 12) }]}
               >
-                More ↓
+                Nothing this game.
               </Text>
-            </Pressable>
+            ) : (
+              feats.map((feat) => (
+                <View
+                  accessibilityLabel={`${feat.tone === 'feat' ? 'Feat' : 'Defeat'}: ${feat.name}. ${feat.description}`}
+                  accessible
+                  key={feat.key}
+                  style={[styles.highlightRow, { gap: unit(8) }]}
+                >
+                  <FeatBadge size={unit(22)} tone={feat.tone} />
+                  <View style={styles.highlightText}>
+                    <Text
+                      maxFontSizeMultiplier={maxFontSizeMultiplier}
+                      style={[
+                        styles.highlightName,
+                        feat.tone === 'defeat' && styles.defeatText,
+                        { fontSize: small(unit, 13), lineHeight: small(unit, 16) },
+                      ]}
+                    >
+                      {feat.name}
+                    </Text>
+                    <Text
+                      maxFontSizeMultiplier={maxFontSizeMultiplier}
+                      style={[styles.highlightDescription, { fontSize: small(unit, 11), lineHeight: small(unit, 14) }]}
+                    >
+                      {feat.description}
+                    </Text>
+                  </View>
+                </View>
+              ))
+            )}
           </View>
-        )}
-      </View>
+        );
+      })}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  backButton: {
-    alignItems: 'center',
-    backgroundColor: '#210505',
-    borderColor: '#FFD329',
-    borderWidth: 2,
-    justifyContent: 'center',
-  },
   badge: {
     alignItems: 'center',
     borderWidth: 2,
@@ -1325,10 +1091,6 @@ const styles = StyleSheet.create({
     default: {},
     web: { marginVertical: -14, paddingVertical: 14 },
   }),
-  pageRetry: {
-    justifyContent: 'center',
-    minHeight: 44,
-  },
   moreText: {
     color: '#FFD329',
     fontFamily: black,
@@ -1355,56 +1117,6 @@ const styles = StyleSheet.create({
   },
   optionTextSelected: {
     color: '#210505',
-  },
-  page: {
-    backgroundColor: '#8F0000',
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
-    right: 0,
-    top: 0,
-    zIndex: 3,
-  },
-  pageHeader: {
-    alignItems: 'center',
-    flexDirection: 'row',
-  },
-  pageScroll: {
-    flex: 1,
-  },
-  moreBelow: {
-    alignItems: 'center',
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
-    right: 0,
-  },
-  moreBelowBand: {
-    backgroundColor: '#8F0000',
-    flex: 1,
-  },
-  moreBelowButton: {
-    alignItems: 'center',
-    backgroundColor: '#FFD329',
-    borderColor: '#210505',
-    borderWidth: 2,
-    justifyContent: 'center',
-    position: 'absolute',
-  },
-  moreBelowFade: {
-    alignSelf: 'stretch',
-  },
-  moreBelowText: {
-    color: '#210505',
-    fontFamily: black,
-    fontWeight: '900',
-  },
-  pageTitle: {
-    color: '#FFF3C2',
-    flex: 1,
-    fontFamily: black,
-    fontWeight: '900',
-    textAlign: 'center',
   },
   pressed: {
     opacity: 0.8,
@@ -1547,18 +1259,6 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     textAlign: 'center',
   },
-  statsLink: {
-    alignItems: 'center',
-    backgroundColor: '#F12D22',
-    borderColor: '#FFB000',
-    borderWidth: 3,
-    justifyContent: 'center',
-  },
-  statsLinkText: {
-    color: '#FFD329',
-    fontFamily: black,
-    fontWeight: '900',
-  },
   talkButton: {
     alignItems: 'center',
     borderColor: '#FFD329',
@@ -1623,26 +1323,5 @@ const styles = StyleSheet.create({
   },
   textRight: {
     textAlign: 'right',
-  },
-  versus: {
-    flexDirection: 'row',
-  },
-  versusName: {
-    color: '#FFF3C2',
-    fontFamily: black,
-    fontWeight: '900',
-  },
-  versusScore: {
-    color: '#FFD329',
-    fontFamily: black,
-    fontWeight: '900',
-  },
-  versusSide: {
-    alignItems: 'flex-start',
-    flex: 1,
-    minWidth: 0,
-  },
-  versusSideRight: {
-    alignItems: 'flex-end',
   },
 });
