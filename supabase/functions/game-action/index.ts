@@ -1416,10 +1416,13 @@ async function acceptInvite(admin: DbClient, actorId: string, inviteCode: string
     .select('*')
     .eq('invite_code', normalizedInviteCode)
     .eq('status', 'pending')
-    .single();
+    .maybeSingle();
 
   if (inviteError) {
     throw inviteError;
+  }
+  if (!invite) {
+    throw new Error("That invite code isn't valid or was already used.");
   }
   if (invite.inviter_id === actorId) {
     throw new Error('You cannot accept your own invite.');

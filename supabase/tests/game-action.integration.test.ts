@@ -199,6 +199,8 @@ Deno.test('open invite codes stay private while deliberate code redemption works
   assertEquals((accepted.game as GameRow).id, game.id);
   assertEquals(await readInvite(bob), [{ invite_code: invite.inviteCode }]);
   assertEquals(await readInvite(charlie), []);
+  const reused = await invokeGameAction(charlie, { inviteCode: invite.inviteCode, type: 'accept_invite' }, 400);
+  assertEquals(reused.error, "That invite code isn't valid or was already used.");
 
   const targeted = await invokeGameAction(alice, { type: 'create_invite' });
   const targetedGame = targeted.game as GameRow;
@@ -602,6 +604,7 @@ Deno.test('game-action request ids prevent replayed mutations and remain private
     type: 'accept_invite',
   };
   const invalidInvite = await invokeGameAction(bob, invalidInviteAction, 400);
+  assertEquals(invalidInvite.error, "That invite code isn't valid or was already used.");
   const replayedInvalidInvite = await invokeGameAction(bob, invalidInviteAction, 400);
   assertEquals(replayedInvalidInvite.error, invalidInvite.error);
 
