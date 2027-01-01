@@ -540,6 +540,49 @@ test('losing the session refresh on resume never reports an open game as removed
   await expect(removed).toHaveCount(0);
 });
 
+test('a late poll cannot leave a returned game marked as removed', async ({ page }) => {
+  const fixture = await setup(page);
+  const game = fixture.games[0];
+  const poll = deferred();
+  const pollStarted = deferred();
+  const resumed = deferred();
+  const resumeStarted = deferred();
+  let phase: 'opening' | 'polling' | 'removed' | 'returned' = 'opening';
+  await page.route(`**/rest/v1/games?*id=eq.${game.id}*`, async (route) => {
+    if (phase === 'polling') {
+      phase = 'removed';
+      pollStarted.resolve();
+      await poll.promise;
+    } else if (phase === 'removed') {
+      return route.fulfill({ json: [] });
+    } else if (phase === 'returned') {
+      resumeStarted.resolve();
+      await resumed.promise;
+    }
+    return route.fulfill({ json: game });
+  });
+  const resume = async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page.waitForTimeout(100);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  };
+  await page.goto('/');
+  await page.getByTestId(`game-card-${game.id}`).click();
+  await expect(page.getByTestId('roll-button')).toBeEnabled();
+  phase = 'polling';
+  await pollStarted.promise;
+  await resume();
+  await expect(page.getByTestId('remote-game-removed')).toBeVisible();
+  phase = 'returned';
+  await resume();
+  await resumeStarted.promise;
+  poll.resolve();
+  await page.waitForTimeout(300);
+  resumed.resolve();
+  await expect(page.getByTestId('roll-button')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('remote-game-removed')).toHaveCount(0);
+});
+
 test('a move blocked by auth connectivity never asks the player to sign in', async ({ page }) => {
   const fixture = await setup(page);
   await page.goto('/');
