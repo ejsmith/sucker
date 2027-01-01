@@ -8,9 +8,14 @@
 // - It must hold every time its group's facts do. Need more to be true? Add a fact.
 // - It must read as the winner's or the loser's line on its own.
 // - Keep it to 36 characters, so it fits one row of the Game Over panel.
-// - Clean enough for the age rating: no swearing, gambling, or cruelty.
+// - Cocky, sarcastic, and petty. Mock the rolls, the score, and the ego, not the
+//   person's looks, age, family, or smarts.
+// - Clean enough for a 4+ age rating: no swearing, gambling, or cruelty.
+// - It also arrives as a push from a stranger, with nothing around it. It can't
+//   sound like flirting, watching them, or a threat outside the game.
 // - Never remove an id. Old games still show it and older apps may still send
-//   it. Add 'retired' to stop dealing it.
+//   it. Add 'retired' to stop dealing it. New text shows in old games too, so
+//   once a store release has a line, retire it instead of changing the joke.
 //
 // This file imports nothing, so the Edge Function can share it as is.
 
@@ -85,7 +90,7 @@ const groups = [
       'same-loss-tomorrow': 'Same loss tomorrow, Sucker?',
       'highlight-reel': "That's going in my highlight reel.",
       'rematch-or-tissue': 'Rematch or tissue? Your call.',
-      'lost-so-cutely': 'You lost so cutely. Do it again.',
+      'lost-so-cutely': 'Even my houseplants know I won.',
       'good-game-for-me': 'Good game. For me.',
       'second-of-two': 'You got second! Out of two!',
       'going-on-the-fridge': "This one's going on the fridge.",
@@ -97,17 +102,17 @@ const groups = [
       'bold-strategy': 'Bold strategy, losing.',
       'feel-great': "I'd feel bad, but I feel great.",
       'checked-twice': 'I checked twice. You still lost.',
-      'view-from-there': "How's the view from down there?",
+      'view-from-there': "How's the view from second?",
       'condolences-ego': 'My condolences to your ego.',
       'take-the-l': "Take the L. It's yours. Keep it.",
       'little-dance': 'I did a little dance. You missed it.',
       'victory-lap': 'My victory lap may take a while.',
       'participation-noted': 'Your participation has been noted.',
       'losing-looks-natural': 'Losing looks natural on you.',
-      'favorite-part': 'Beating you was my favorite part.',
+      'favorite-part': 'Can you lose that again? I blinked.',
       'deep-breaths': 'Deep breaths, Sucker.',
       'cry-elsewhere': "Don't cry on the dice. They're mine.",
-      'came-rolled-won': 'You came. You rolled. I won.',
+      'came-rolled-won': 'You showed up. You rolled. I won.',
       'loser-does-dishes': "You're on dishes. Winner's rules.",
       'tiny-violin': "Hear that tiny violin? It's for you.",
       'study-my-scorecard': 'Study my scorecard. Take notes.',
@@ -124,7 +129,7 @@ const groups = [
       'goes-in-the-group-chat': 'This win goes in the group chat.',
       'offer-tips': "I'd offer tips, but I like winning.",
       'dont-be-sad': "Don't be sad. Be better.",
-      'lost-with-style': 'You lost with style. Mostly losing.',
+      'lost-with-style': "You lost like you'd rehearsed it.",
       'get-me-next-time': "You'll get me next time. You won't.",
     },
   },
@@ -167,7 +172,7 @@ const groups = [
       'told-competition': "I was told there'd be competition.",
       'won-half-asleep': 'I won that one half asleep.',
       'barely-needed-dice': 'I barely even needed the dice.',
-      'winning-so-easy': 'You make winning so easy. Thank you.',
+      'winning-so-easy': 'I made a sandwich and still won.',
     },
   },
   {
@@ -177,7 +182,7 @@ const groups = [
       'blink-twice': 'Blink twice if you were trying.',
       'my-tutorial': 'Thanks for playing my tutorial.',
       'read-the-rules': 'Did you read the rules? Any of them?',
-      'made-a-point': "I didn't just win. I made a point.",
+      'made-a-point': "I've seen speed bumps fight harder.",
       'what-you-did-wrong': "Let's go over what you did wrong.",
       'say-it-slowly': 'I won by how much? Say it slowly.',
       'score-needs-a-hug': 'Your score needs a hug.',
@@ -192,7 +197,7 @@ const groups = [
       'bring-a-friend': 'Bring a friend next time.',
       'map-to-your-score': 'I need a map to find your score.',
       'cleanup-crew': 'Cleanup on aisle you.',
-      'dice-turned-on': 'Were your dice even turned on?',
+      'dice-turned-on': 'Were your dice even plugged in?',
     },
   },
   {
@@ -200,7 +205,7 @@ const groups = [
     lines: {
       'last-turn-last-laugh': 'Last turn. Last laugh.',
       'led-until-you-didnt': "You led right up until you didn't.",
-      'you-had-it': 'You had it. Then I had it.',
+      'you-had-it': 'I let you hold the win. Briefly.',
       'saved-for-drama': 'I saved it for the end. For drama.',
       'celebrated-too-soon': 'Did you celebrate already? Oh no.',
     },
@@ -208,7 +213,7 @@ const groups = [
   {
     when: ['won', 'i:last_gasp'],
     lines: {
-      'very-last-roll': "The very last roll. Chef's kiss.",
+      'very-last-roll': 'I was one roll away from being you.',
       'down-to-one-roll': 'One roll left. One was plenty.',
     },
   },
@@ -232,7 +237,7 @@ const groups = [
   {
     when: ['won', 'i:buzzer_beater'],
     lines: {
-      'at-the-buzzer': 'Beat you at the buzzer, Sucker.',
+      'at-the-buzzer': 'Sorry, did I interrupt your win?',
       'last-turn-talking': 'My last turn ruined your whole day.',
       'thought-you-had-me': 'Aww. You really thought you had me.',
     },
@@ -240,7 +245,7 @@ const groups = [
   {
     when: ['won', 'they:glass_jaw'],
     lines: {
-      'hows-the-jaw': "How's the jaw? Mine's smiling.",
+      'hows-the-jaw': 'Your scorecard needs a mouthguard.',
       'ice-that-scorecard': 'Put some ice on that scorecard.',
       'punched-folded': 'I punched. You folded.',
       'cant-take-a-punch': "You can't take a punch. Or two.",
@@ -273,7 +278,7 @@ const groups = [
     when: ['won', 'they:cant_miss_missed'],
     lines: {
       'found-the-25': '75% to hit. You found the 25.',
-      'thinking-about-75': 'Still thinking about that 75%?',
+      'thinking-about-75': 'Missed at 75%? That takes talent.',
     },
   },
   {
@@ -302,7 +307,7 @@ const groups = [
     when: ['won', 'i:thanks_i_needed_that'],
     lines: {
       'punched-into-better-score': 'You punched me into a better score.',
-      'thanks-for-the-punch': 'Thanks for the punch. It helped.',
+      'thanks-for-the-punch': 'My win. Assist: your fist.',
     },
   },
   {
@@ -324,10 +329,10 @@ const groups = [
     when: ['won', 'they-had-tokens-left'],
     lines: {
       'lost-with-tokens-left': 'You lost with tokens left. Why?',
-      'died-rich': 'You died rich. Still died.',
+      'died-rich': 'You finished rich. And second.',
       'take-tokens-with-you': "Can't take those tokens with you.",
       'token-retirement': 'Saving those tokens for retirement?',
-      'tokens-work-if-used': 'Tokens only work if you use them.',
+      'tokens-work-if-used': 'Your tokens watched you lose.',
     },
   },
   {
@@ -349,7 +354,7 @@ const groups = [
     lines: {
       'beat-you-for-free': 'I beat you for free.',
       'not-worth-a-token': "You weren't worth a token.",
-      'not-one-token': "Not one token spent. Didn't need to.",
+      'not-one-token': 'I won. My tokens had the day off.',
     },
   },
   {
@@ -374,7 +379,7 @@ const groups = [
   {
     when: ['won', 'i:natural'],
     lines: {
-      'one-roll-one-sucker': 'One roll. One Sucker. One winner.',
+      'one-roll-one-sucker': 'Sucker on roll one. I was yawning.',
     },
   },
   {
@@ -386,7 +391,7 @@ const groups = [
   {
     when: ['won', 'i:four_score'],
     lines: {
-      'collect-suckers': "I collect Suckers. You're my latest.",
+      'collect-suckers': 'All those Suckers, and then you.',
     },
   },
   {
@@ -440,7 +445,7 @@ const groups = [
   {
     when: ['won', 'they:double_digits'],
     lines: {
-      'score-or-age': 'Was that your score or your age?',
+      'score-or-age': 'Is that a score or a shoe size?',
       'double-digits-adorable': 'Double digits. Adorable.',
       'hundred-right-there': 'Your score is missing a digit.',
     },
@@ -469,7 +474,7 @@ const groups = [
   {
     when: ['won', 'winner-owns-loser'],
     lines: {
-      'five-its-a-hobby': "Five straight. You're my hobby now.",
+      'five-its-a-hobby': 'Five straight. This is my hobby now.',
       'basically-my-warm-up': "You're basically my warm-up now.",
       'got-your-number': "I've got your number. It's zero.",
     },
@@ -503,7 +508,7 @@ const groups = [
   {
     when: ['won', 'they:welcome_mat'],
     lines: {
-      'my-first-game': 'First game. First win. Thanks!',
+      'my-first-game': 'I skipped the tutorial, by the way.',
       'did-i-do-it-right': "I'm new. Is it always this easy?",
       'beginners-luck-sure': "Beginner's luck? Sure. Call it that.",
     },
@@ -513,14 +518,14 @@ const groups = [
     lines: {
       'welcome-to-sucker': "Welcome to Sucker. You're it.",
       'first-game-gets-worse': 'First game? It gets worse.',
-      'thanks-for-stopping-by': 'Thanks for stopping by, rookie.',
+      'thanks-for-stopping-by': 'That was the easy level, rookie.',
     },
   },
   {
     when: ['won', 'i:blitz'],
     lines: {
       'under-an-hour': 'Beat you fast. I had plans.',
-      'quick-and-painful': 'Quick and painful. For you.',
+      'quick-and-painful': "I've waited longer for a pizza.",
     },
   },
   {
@@ -547,7 +552,7 @@ const groups = [
     when: ['won', 'they:shouldve_kept_it'],
     lines: {
       'mulligan-aged-poorly': 'Your Mulligan aged poorly.',
-      'shouldve-kept-it': "Should've kept that turn, Sucker.",
+      'shouldve-kept-it': 'You paid good tokens to do worse.',
     },
   },
   {
@@ -566,7 +571,7 @@ const groups = [
     when: ['won', 'they:buyers_remorse'],
     lines: {
       'gave-up-sucker-then-rolled': 'You dumped Sucker. It came back mad.',
-      'timing-is-everything': 'Timing is everything. Yours stinks.',
+      'timing-is-everything': 'Your Sucker showed up. Nobody home.',
     },
   },
   {
@@ -578,14 +583,14 @@ const groups = [
   {
     when: ['won', 'they-never-punched'],
     lines: {
-      'never-threw-a-punch': 'You never even threw a punch.',
+      'never-threw-a-punch': 'Are your fists just for show?',
       'allowed-to-punch': "You're allowed to punch, you know.",
     },
   },
   {
     when: ['won', 'nobody-punched'],
     lines: {
-      'so-civilized': 'Won without laying a finger on you.',
+      'so-civilized': 'Won without throwing a punch.',
       'beat-you-politely': 'I beat you politely this time.',
     },
   },
@@ -609,7 +614,7 @@ const groups = [
       speechless: 'Speechless? I get that a lot.',
       'let-me-guess-dice': 'Let me guess. The dice did it.',
       'wait-for-excuse': "I'll wait while you find an excuse.",
-      'any-last-words': 'Any last words? Make them good.',
+      'any-last-words': 'Got a last word? Make it funny.',
     },
   },
   {
@@ -653,7 +658,7 @@ const groups = [
     when: ['won', 'they-said:foul'],
     lines: {
       'appeal-denied': 'Appeal denied.',
-      'checked-the-footage': 'We watched the footage. We laughed.',
+      'checked-the-footage': 'We checked the replay. We laughed.',
       'judges-have-spoken': 'Case closed. You lost the case, too.',
     },
   },
@@ -661,7 +666,7 @@ const groups = [
     when: ['won', 'they-said:threat'],
     lines: {
       'shaking-with-laughter': "I'm shaking. With laughter.",
-      'aww-a-threat': 'Aww, a threat. You lost, remember?',
+      'aww-a-threat': 'Ooh, scary. Now do it in a cape.',
       'mark-my-calendar': "Cool. I'll schedule your next loss.",
       'big-words-second-place': 'Big words from second place.',
     },
@@ -731,7 +736,7 @@ const groups = [
       'fine-fine-rematch': "I'm fine. This is fine. REMATCH.",
       'hated-that-again': 'Hated that. Again?',
       'bring-snacks': "Rematch. I'll bring the grudge.",
-      'telling-your-mother': "Rematch, or I'm telling your mother.",
+      'telling-your-mother': "Rematch, or I'm telling my mom.",
     },
   },
   {
@@ -756,8 +761,8 @@ const groups = [
       recount: 'I demand a recount.',
       'security-footage': 'I want to see the security footage.',
       'dice-lawyer': 'The dice will hear from my lawyer.',
-      robbed: "I've been robbed.",
-      'one-of-us-cheated': "One of us cheated. It wasn't me.",
+      robbed: 'Dust those dice for fingerprints.',
+      'one-of-us-cheated': 'Somebody cheated. I suspect a die.',
       'do-over-and-apology': 'I want a do-over. And an apology.',
       'greased-my-dice': 'Somebody greased my dice.',
     },
@@ -766,16 +771,16 @@ const groups = [
     when: ['lost'],
     about: 'threat',
     lines: {
-      'saving-punches': "I'm saving every punch for you.",
-      'next-game-mine': "Next game, you're mine.",
+      'saving-punches': 'Next game, I punch everything.',
+      'next-game-mine': 'Next game is mine, Sucker.',
       plotting: "I'm not mad. I'm plotting.",
       'isnt-over': "This isn't over, Sucker.",
-      'on-my-list': "You're on my list now.",
-      'sleep-well-sucker': "Sleep well, Sucker. I'll practice.",
+      'on-my-list': "You're off my holiday card list.",
+      'sleep-well-sucker': "I'm starting a training montage.",
       'calendar-invite': 'My revenge has a calendar invite.',
       'gloat-fast': "Gloat fast. I'm coming back.",
       'remember-this-forever': 'I will remember this. Forever.',
-      'enjoy-view-coming-up': "Enjoy the view. I'm coming up.",
+      'enjoy-view-coming-up': 'Enjoy the win. I want it back.',
       'when-you-lose-party': "When you lose, I'm throwing a party.",
     },
   },
@@ -799,7 +804,7 @@ const groups = [
   {
     when: ['lost', 'by-30-or-more'],
     lines: {
-      'that-ones-on-me': "Okay. That one's on me.",
+      'that-ones-on-me': "Okay. Maybe I'll read the rules.",
       'was-that-legal': 'Was that legal? It felt illegal.',
     },
   },
@@ -819,7 +824,7 @@ const groups = [
     lines: {
       'mid-victory-dance': 'I was mid victory dance.',
       'told-people-i-won': "I'd already told people I won.",
-      'i-had-you': 'I had you. I HAD you.',
+      'i-had-you': 'I had it won. I HAD it.',
       'one-more-turn': 'Give me one more turn. ONE.',
       'stole-that-last-turn': 'You beat me on the LAST turn?!',
     },
@@ -837,7 +842,7 @@ const groups = [
     when: ['lost', 'they:wire_to_wire'],
     lines: {
       'shared-the-lead': "You could've shared the lead.",
-      'stared-at-your-back': 'I stared at your back all game.',
+      'stared-at-your-back': 'I ate your dust all game.',
       'peaked-at-start': 'I peaked at the opening screen.',
     },
   },
@@ -859,7 +864,7 @@ const groups = [
   {
     when: ['lost', 'they:flurry'],
     lines: {
-      'punch-everything': 'You punched everything I loved.',
+      'punch-everything': 'You punched every score I loved.',
       'boxing-not-dice': 'You won a boxing match, not dice.',
     },
   },
@@ -876,7 +881,7 @@ const groups = [
     lines: {
       'punches-need-glasses': 'My punches need glasses.',
       'punched-everything-but-you': 'I missed you. Not in the sweet way.',
-      'stand-still': 'Stand still next time.',
+      'stand-still': 'Next time, hold your score still.',
       'beat-up-the-air': 'I beat up the air. You beat me.',
     },
   },
@@ -912,7 +917,7 @@ const groups = [
     when: ['lost', 'i:backfire'],
     lines: {
       'punched-you-upward': 'I punched you UPWARD.',
-      'my-own-punch-helped': 'My own punch helped you. Great.',
+      'my-own-punch-helped': 'My fist works for you now, huh?',
     },
   },
   {
@@ -1044,7 +1049,7 @@ const groups = [
     lines: {
       'aiming-for-double-digits': 'I was aiming for double digits.',
       'score-stays-between-us': 'My score stays between us.',
-      'neither-showed-up': 'Neither my dice nor I showed up.',
+      'neither-showed-up': "Don't look at my score. It's shy.",
     },
   },
   {
@@ -1114,7 +1119,7 @@ const groups = [
   {
     when: ['lost', 'they:welcome_wagon'],
     lines: {
-      'my-first-game-shame': 'I lost my first game. To YOU.',
+      'my-first-game-shame': 'It was my FIRST game, you monster.',
       'beat-a-rookie': 'You beat a rookie. Proud?',
     },
   },
@@ -1135,7 +1140,7 @@ const groups = [
     when: ['lost', 'i:sucker_born_every_minute'],
     lines: {
       'one-die-away': 'I was ONE die away. Over and over.',
-      'followed-off-a-cliff': 'I followed a Sucker off a cliff.',
+      'followed-off-a-cliff': 'I followed a Sucker into a ditch.',
     },
   },
   {
@@ -1178,7 +1183,7 @@ const groups = [
   {
     when: ['lost', 'i-never-punched'],
     lines: {
-      'shouldve-punched-you': "I should've punched you.",
+      'shouldve-punched-you': "I should've punched your best turn.",
       'last-time-nice': "That's the last time I play nice.",
     },
   },
@@ -1192,7 +1197,7 @@ const groups = [
     when: ['lost', 'i-lost-rating'],
     lines: {
       'rating-thief': 'Enjoy my rating points. Thief.',
-      'rating-points-back': 'I want my rating points back.',
+      'rating-points-back': 'My rating points will miss me.',
     },
   },
   {
@@ -1220,6 +1225,7 @@ const groups = [
   {
     when: ['tied', 'retired'],
     lines: {
+      'two-suckers': 'Two Suckers. Same score.',
       'no-mercy': 'Next time, no mercy.',
       'two-out-of-three': 'Best two out of three?',
       'run-it-back': 'Run it back.',
@@ -1238,8 +1244,7 @@ const groups = [
       'better-personality': 'Same score. Better personality.',
       'tied-with-you': 'Tied with you? Embarrassing.',
       'dice-undecided': "The dice can't decide either.",
-      'two-suckers': 'Two Suckers. One score.',
-      'great-minds-roll': 'Great minds roll alike.',
+      'great-minds-roll': 'Even my victory dance is confused.',
       'stop-copying': 'Stop copying my score.',
       'both-average': "So we're both average.",
       'thirteen-turns-for-this': 'Thirteen turns. For a TIE?',
@@ -1259,19 +1264,19 @@ const groups = [
   {
     when: ['tied', 'nobody-punched'],
     lines: {
-      'one-punch-settles': "One punch would've settled this.",
+      'one-punch-settles': "A Sucker Punch would've settled it.",
     },
   },
   {
     when: ['tied', 'they-had-tokens-left'],
     lines: {
-      'one-more-extra-roll': 'You had tokens AND you still tied.',
+      'one-more-extra-roll': 'You were saving up for a tie?',
     },
   },
   {
     when: ['tied', 'i-had-tokens-left'],
     lines: {
-      'had-tokens-left': 'We tied and I had tokens. TOKENS.',
+      'had-tokens-left': 'I kept my tokens. And my regrets.',
     },
   },
   {

@@ -6,7 +6,8 @@
 // Each group lists the facts that must all be true before its lines are dealt.
 // "They" is the quitter, who reads the line. src/game/lineFacts.ts works the
 // facts out from the game as they left it. Keep lines to 24 characters, so two
-// fit side by side, and never remove an id: old games still show it.
+// fit side by side, and never remove an id: old games still show it. The tone
+// rules in shared/taunts.ts apply here too.
 export type RageQuitReplyFact =
   | 'they-were-ahead'
   // Behind by 60 or more.
@@ -35,14 +36,14 @@ const replyGroups = [
       'pick-up-your-dice': 'Pick up your dice.',
       'needs-a-nap': 'Somebody needs a nap.',
       'use-your-words': 'Use your words.',
-      'so-mature': 'Wow. So mature.',
-      'thanks-for-the-win': 'Thanks for the win!',
+      'so-mature': 'Even the dice gasped.',
+      'thanks-for-the-win': "I win! Where'd you go?",
       'hug-it-out': 'Hug it out?',
       'table-had-a-family': 'That table had a family.',
       'dice-hurt-you': 'Did the dice hurt you?',
       'ten-out-of-ten-tantrum': '10/10 tantrum.',
       'tables-fault': 'Sure. Blame the table.',
-      'rage-suits-you': 'Rage looks good on you.',
+      'rage-suits-you': 'You dropped your pride.',
       'dont-slam-the-door': "Don't slam the door.",
       'and-stay-out': 'And stay out!',
       'flip-it-back': 'Flip it back, please.',
@@ -86,7 +87,7 @@ const replyGroups = [
   {
     when: ['they-barely-started'],
     lines: {
-      'didnt-even-play': "We'd barely started!",
+      'didnt-even-play': "I hadn't even sat down!",
       'cold-feet-socks': 'Cold feet? Buy socks.',
       'quit-on-turn-one': 'Quit on turn one. Wow.',
     },
@@ -94,7 +95,7 @@ const replyGroups = [
   {
     when: ['they-were-nearly-done'],
     lines: {
-      'almost-done': 'You were almost done!',
+      'almost-done': 'Quit at the finish line?',
       'missed-the-ending': 'You missed the ending.',
     },
   },

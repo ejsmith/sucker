@@ -8,9 +8,14 @@
 // Adding or changing a line:
 // - It must hold every time its group's facts do. Need more to be true? Add a fact.
 // - Keep it to 45 characters, so it fits its button in the picker.
-// - Clean enough for the age rating: no swearing, gambling, or cruelty.
+// - Cocky, sarcastic, and petty. Mock the rolls, the score, and the ego, not the
+//   person's looks, age, family, or smarts.
+// - Clean enough for a 4+ age rating: no swearing, gambling, or cruelty.
+// - Players are often strangers, so it can't sound like flirting, watching them,
+//   or a threat outside the game.
 // - Never remove an id. Old games still show it and older apps may still send
-//   it. Add 'retired' to stop dealing it.
+//   it. Add 'retired' to stop dealing it. New text shows in old games too, so
+//   once a store release has a line, retire it instead of changing the joke.
 //
 // This file imports nothing, so the Edge Function can share it as is.
 
@@ -139,33 +144,33 @@ const groups = [
       'dice-want-out': 'Your dice told me they want out.',
       'snacks-for-meltdown': 'I brought snacks for your meltdown.',
       'sucker-reading-this': 'Somewhere, a Sucker is reading this.',
-      'in-your-head': "I'm in your head. It's roomy.",
-      'you-look-nervous': 'You look nervous. Good.',
+      'in-your-head': "I'm in your head. I redecorated.",
+      'you-look-nervous': 'I hope you packed a spare ego.',
       'all-day-problems': "I've got all day. You've got problems.",
-      'read-this-slowly': 'Read this slowly: Suck-er.',
+      'read-this-slowly': 'How do you spell Sucker? Y-O-U.',
       'grandma-rolls-better': 'My grandma rolls better than you. Asleep.',
       'confidence-looks-weird': 'Careful. Confidence looks weird on you.',
       'named-a-die-after-you': 'I named a die after you. It never shows up.',
-      'favorite-to-annoy': "You're my favorite person to annoy.",
+      'favorite-to-annoy': 'I have a whole list of these. Get comfy.',
       'adorable-strategy': 'Your strategy is adorable. What is it?',
-      'relax-your-shoulders': "Relax your shoulders. No, that's worse.",
+      'relax-your-shoulders': 'My trash talk has its own fan club.',
       'practiced-in-mirror': 'I practiced this insult in the mirror.',
       'going-to-be-nice': 'I was going to be nice. It passed.',
-      'dice-trust-issues': 'Your dice have trust issues. I get it.',
+      'dice-trust-issues': 'Your dice and I have a group chat. Awkward.',
       'trash-talk-barely': 'I talk trash better than I roll. Barely.',
       'hate-you-winning': "I'm not competitive. I just hate you winning.",
-      'in-my-voice': "You're reading this in my voice, aren't you?",
+      'in-my-voice': 'Please read this in a villain voice. Thanks.',
       'had-a-meaner-one': "I had a meaner one. You're welcome.",
       'roses-are-red': "Roses are red. You're a Sucker.",
       'still-be-friends': 'We can still be friends. Not today.',
       'trash-talk-my-mom': "Don't worry, I'd trash talk my own mom.",
       'nobody-asked': "Nobody asked, but I'm amazing.",
-      'chaos-and-excuses': 'I bring the chaos. You bring the excuses.',
+      'chaos-and-excuses': 'I came here to roll dice and hurt feelings.',
       'about-to-be-salty': "Drink some water. You're about to be salty.",
-      'sorry-in-advance': 'Sorry in advance. Not sorry afterward.',
+      'sorry-in-advance': 'I wrote you an apology. Then I ate it.',
       'clap-or-cry': 'Please clap. Or cry. I accept both.',
-      'youd-get-lonely': "I'd stop, but you'd get lonely.",
-      'your-misery': 'My mood depends entirely on your misery.',
+      'youd-get-lonely': "I'd stop, but I'm on a roll.",
+      'your-misery': 'I laughed at this before I sent it.',
     },
   },
   {
@@ -176,19 +181,19 @@ const groups = [
       'take-your-time': "Take your time. It won't help.",
       'disappoint-us-both': 'Go ahead. Disappoint us both.',
       'dice-look-worried': 'Your dice are waiting. They look worried.',
-      'somebodys-watching': "Roll like somebody's watching. I am.",
+      'somebodys-watching': "Your turn. I'll alert the media.",
       'pre-unimpressed': "Whatever you roll, I'm unimpressed.",
       'mess-this-up': "Let's see you mess this up.",
       'ill-wait-cry-first': "I'll wait. Cry first if you need to.",
       'roll-the-good-numbers': 'Try rolling the good numbers.',
       'smell-fear': 'The dice can smell fear, you know.',
-      'tick-tock': 'Tick tock, Sucker.',
+      'tick-tock': "I'm starting a timer. For dramatic effect.",
       'dice-are-the-cubes': 'Your turn. The dice are the cubes.',
-      'shake-harder': 'Shake harder. Maybe points will fall out.',
+      'shake-harder': 'Shake the dice. Points might fall out.',
       'surprise-me': 'Go on. Surprise me. For once.',
-      'beg-a-little': 'Blow on the dice. Beg a little.',
+      'beg-a-little': 'Roll now, regret later.',
       'quick-and-sad': 'This should be quick. And sad.',
-      'they-dont-bite': "Pick up the dice. They don't bite. I do.",
+      'they-dont-bite': "The dice won't bite. They might laugh.",
       'say-good-luck': "I'd say good luck, but I'd be lying.",
       'think-harder': 'Think hard. Think harder. Never mind.',
       'ready-when-you-are': "Ready when you are. You're not, are you?",
@@ -201,7 +206,7 @@ const groups = [
       'any-strategy': 'Pick a strategy. Any strategy.',
       'dear-dice': 'Dear dice: be mean to this one.',
       'lowered-expectations': "I've lowered my expectations for you.",
-      'you-missed-me': 'Be honest. You missed me.',
+      'you-missed-me': "Be honest. You were hoping I'd quit.",
     },
   },
   {
@@ -210,10 +215,10 @@ const groups = [
       'who-is-sucker': "Who's the Sucker now?",
       'easy-its-a-curse': "I make this look easy. It's a curse.",
       'somebody-stop-me': 'Somebody stop me. Not you, obviously.',
-      'id-go-easy': "I'd go easy on you, but this is fun.",
+      'id-go-easy': 'That was half my talent. Tops.',
       'screenshot-it': "Screenshot it. It'll last longer.",
       'did-that-hurt': 'Did that hurt? It looked like it hurt.',
-      'for-you-with-love': 'That was for you. With love.',
+      'for-you-with-love': 'Ta-da! Please hold your tears.',
       'theres-a-quiz': "Write that down. There's a quiz.",
       'complaints-to-the-dice': 'Please direct complaints to the dice.',
       'dont-need-to-trash-talk': "I don't even need to trash talk. But I will.",
@@ -239,7 +244,7 @@ const groups = [
       'look-at-those-points': 'Look at those points. LOOK at them.',
       'sit-down-for-that-one': 'You may want to sit down for that one.',
       'frame-but-humble': "I'd frame that turn, but I'm humble.",
-      'stare-at-it': 'Go ahead, stare at it. I did.',
+      'stare-at-it': 'Go ahead, admire my score. I did.',
       'get-comfortable': "Top that. I'll get comfortable.",
     },
   },
@@ -253,7 +258,7 @@ const groups = [
     when: ['so-so-score'],
     lines: {
       'slow-and-steady': 'Slow and steady beats you, too.',
-      'boring-points': 'Boring? Maybe. Points? Yes.',
+      'boring-points': 'That turn was wearing sweatpants.',
       'subtle-genius': "It's subtle. Geniuses get it.",
       'turn-for-charity': 'That turn was for charity.',
       'zero-modesty': 'Modest score. Zero modesty.',
@@ -265,7 +270,7 @@ const groups = [
     when: ['so-so-score', 'i-have-turns-left'],
     lines: {
       'pacing-myself': "I'm pacing myself. You should worry.",
-      'saving-the-good-one': "I've got better. I'm saving it.",
+      'saving-the-good-one': 'My good dice are on their lunch break.',
       'take-the-rest': "I'll take it. Then I'll take the rest.",
       'little-by-little': 'Little by little, you lose.',
       'just-the-appetizer': 'That turn was just the appetizer.',
@@ -282,15 +287,15 @@ const groups = [
     when: ['played-a-zero'],
     lines: {
       'meant-to-do-that': 'I meant to do that.',
-      'zero-regrets': 'Zero points. Zero regrets.',
+      'zero-regrets': 'Zero points. Several regrets.',
       'saw-nothing': 'You saw nothing.',
       'still-me': "Don't get excited. I'm still me.",
       'spotting-you-a-few': "I'm spotting you a few. You'll need them.",
       'laugh-ill-remember': "Go ahead, laugh. I'll remember it.",
       'perfect-zero': 'A perfect zero. Emphasis on perfect.',
       'congrats-on-my-zero': 'Congrats on my zero.',
-      'screenshot-and-were-done': "If you screenshot that, we're done.",
-      'wont-happen-again': "Take a good look. It won't happen again.",
+      'screenshot-and-were-done': 'That turn has been fired.',
+      'wont-happen-again': "Enjoy my zero. It won't happen again.",
       'dice-and-i-not-speaking': "My dice and I aren't speaking.",
     },
   },
@@ -311,10 +316,10 @@ const groups = [
       sucker: 'SUCKER!',
       'five-dice-sucker': 'Five dice. One Sucker.',
       'name-of-game': "Even the dice know you're a Sucker.",
-      'one-of-a-kind': 'Five of a kind. One of a kind.',
+      'one-of-a-kind': 'My dice had quintuplets. Send gifts.',
       'say-the-name': 'Say the name of the game. Say it.',
       'dice-voted': 'The dice took a vote. Unanimous.',
-      'five-friends': "I'd like you to meet my five friends.",
+      'five-friends': 'Five matching dice say hello.',
       'count-them': "Count them. Five. I'll wait.",
       'ordered-them-that-way': 'Five of the same. I ordered them that way.',
     },
@@ -416,7 +421,7 @@ const groups = [
     when: ['four-kind'],
     lines: {
       'four-warned': 'Consider yourself four-warned.',
-      'four-hate-you': 'Four of a kind, and they all hate you.',
+      'four-hate-you': 'Four of a kind, and they all picked me.',
       'zero-sympathy': 'Four of a kind. Zero sympathy.',
       'four-agree': "Four dice agree: you're in trouble.",
       'fifth-die-nice': 'The fifth die was just being nice.',
@@ -470,7 +475,7 @@ const groups = [
     lines: {
       'paid-to-ruin-your-day': 'I paid extra to ruin your day.',
       'cost-you-more': "That cost me. It'll cost you more.",
-      'worth-every-token': 'Worth every token.',
+      'worth-every-token': 'I tipped the dice. They delivered.',
     },
   },
   {
@@ -501,7 +506,7 @@ const groups = [
     when: ['ahead', 'they-have-turns-left'],
     lines: {
       'want-a-hint': 'Want a hint? Score more points.',
-      'keep-up': 'Keep up, Sucker.',
+      'keep-up': 'Is your scorecard buffering?',
       'gap-isnt-closing-itself': "The gap isn't closing itself, you know.",
     },
   },
@@ -510,7 +515,7 @@ const groups = [
     lines: {
       'great-for-second': "You're doing great. For second.",
       'objects-in-mirror': 'Objects in my mirror are losing.',
-      'plan-isnt-working': "Psst. Your plan isn't working.",
+      'plan-isnt-working': 'I brought a lead. You brought hope.',
       'dont-look-at-me': "Don't look at me. Look at your scorecard.",
       'lucky-shirt': "Your lucky shirt isn't working.",
       'dice-already-did': "I'd trash talk, but your dice already did.",
@@ -529,7 +534,7 @@ const groups = [
   {
     when: ['way-ahead'],
     lines: {
-      'left-handed': 'Should I start rolling left-handed?',
+      'left-handed': "I could've rolled this with my elbows.",
       'directions-to-my-score': 'Do you want directions to my score?',
       'score-is-mean': "I'd read you the score, but it's mean.",
       'too-far-back-to-wave': "I'd wave, but you're too far back.",
@@ -539,14 +544,14 @@ const groups = [
   {
     when: ['behind', 'i-have-turns-left'],
     lines: {
-      'look-behind-you': 'Look behind you. Boo.',
-      'enjoy-the-lead': "Enjoy the lead. I'm coming for it.",
+      'look-behind-you': 'Second place says boo.',
+      'enjoy-the-lead': 'Keep that lead warm for me.',
       'let-people-lead': "I let people lead. It's polite.",
       'lead-looks-rented': 'That lead looks rented.',
       'winning-is-temporary': "You're winning. It's temporary.",
       'shame-if-i-took-it': "Nice lead. It'd be a shame if I took it.",
       'dont-spend-that-lead': "Don't spend that lead all in one place.",
-      'comeback-loading': 'Comeback loading. Please hold.',
+      'comeback-loading': 'My comeback is just finding its shoes.',
     },
   },
   {
@@ -565,7 +570,7 @@ const groups = [
       'one-of-us-should-panic': 'Too close. One of us should panic. You.',
       'close-lets-fix-that': "This is close. Let's fix that.",
       'hate-that-for-us': "We're basically tied. I hate that for us.",
-      'feel-you-breathing': 'I can feel you breathing. Stop it.',
+      'feel-you-breathing': "Back up. You're wrinkling my scorecard.",
     },
   },
   {
@@ -601,9 +606,9 @@ const groups = [
   {
     when: ['i-owe-a-punch', 'i-have-turns-left'],
     lines: {
-      'punch-with-interest': 'I owe you a punch. With interest.',
+      'punch-with-interest': 'I owe you a Sucker Punch. Plus interest.',
       'i-keep-notes': 'Your punch is in my notes. Underlined.',
-      'fist-remembers-you': 'My fist remembers you.',
+      'fist-remembers-you': 'My fist remembers that punch.',
     },
   },
   {
@@ -621,7 +626,7 @@ const groups = [
       'sucker-punched': 'You just got Sucker Punched.',
       'back-to-dice': 'Back to the dice, Sucker.',
       'why-they-call-it': "That's why they call it a Sucker Punch.",
-      'do-it-again-slower': 'Do it again. Slower, so I can watch.',
+      'do-it-again-slower': "Do that turn again. I wasn't watching.",
       'right-in-the-scorecard': 'Bam. Right in the scorecard.',
       'walk-it-off': 'Walk it off, Sucker.',
       'hear-your-turn-breaking': 'Hear that? That was your turn breaking.',
@@ -678,7 +683,7 @@ const groups = [
     when: ['punch-landed', 'landed-counterpunch'],
     lines: {
       'you-missed-i-didnt': "You missed. I didn't.",
-      'what-you-get-for-missing': "That's what you get for missing.",
+      'what-you-get-for-missing': 'You threw one. I returned it. Politely.',
     },
   },
   {
@@ -703,7 +708,7 @@ const groups = [
       'checking-reflexes': 'I was checking your reflexes.',
       'beat-without-it': "Fine. I'll beat you without it.",
       'missed-on-purpose': 'I missed on purpose. You looked fragile.',
-      'you-flinched': 'You flinched, though.',
+      'you-flinched': 'Your scorecard flinched, though.',
       'fist-slipped': 'My fist slipped.',
       'hit-the-table': 'I hit the table. The table had it coming.',
       'harder-than-it-looks': 'Okay, punching is harder than it looks.',
@@ -728,7 +733,7 @@ const groups = [
     when: ['punch-missed', 'missed-at-20-or-less'],
     lines: {
       'still-fun': 'That was never going to land. Still fun.',
-      'low-odds-high-hopes': 'Low odds. High hopes. Worth it.',
+      'low-odds-high-hopes': 'The odds said no. So did my fist.',
     },
   },
   // ------------------------------------------------- Their punch hit my turn
@@ -737,10 +742,10 @@ const groups = [
     lines: {
       'oh-its-on': 'Oh, it is ON.',
       rude: 'RUDE.',
-      'cheap-shot': 'That was a cheap shot and you know it.',
+      'cheap-shot': "I'm writing your fist a one-star review.",
       'ow-how-dare-you': 'OW. Also, how dare you.',
       'minding-its-own-business': 'My turn was minding its own business!',
-      'who-raised-you': 'Who raised you? Raccoons?',
+      'who-raised-you': 'Who trained you? Raccoons?',
       'up-at-your-birthday': "I'm bringing this up at your birthday.",
       'hit-like-a-sucker': 'You hit like a Sucker.',
       'was-using-that-turn': 'Excuse me, I was USING that turn.',
@@ -760,17 +765,17 @@ const groups = [
       'friends-five-seconds-ago': 'We were friends five seconds ago.',
       'love-rolling-dice': "Joke's on you. I LOVE rolling dice.",
       'angry-me-rolls-better': 'Angry me rolls better, by the way.',
-      'hands-to-yourself': 'Hands to yourself!',
+      'hands-to-yourself': 'Fists to yourself!',
       'pet-dogs-with-that-fist': 'You pet dogs with that fist?',
       'hit-harder-by-kittens': "I've been hit harder by kittens.",
       'something-in-my-eye': "Didn't hurt. Something's in my eye.",
       'rolling-out-of-spite': "I'm rolling this next one out of spite.",
-      'where-your-scorecard-lives': 'I know where your scorecard lives.',
+      'where-your-scorecard-lives': "I'm sending a strongly worded letter.",
       boo: 'Boo. BOOOOO.',
       'honk-at-ducklings': "You'd honk at ducklings, wouldn't you?",
       'feelings-right-there': 'My feelings were sitting RIGHT THERE.',
       'villain-behavior': 'Villain behavior.',
-      'villain-origin-story': "I'm adding this to my villain origin story.",
+      'villain-origin-story': 'Great, now I need a cape and a lair.',
       'off-the-nice-list': "You're off my nice list. In pen.",
       'just-said-hi': "You could've just said hi.",
       'some-people-send-flowers': 'Wow. Some people send flowers.',
@@ -809,7 +814,7 @@ const groups = [
       'so-proud-of-it': 'I was so proud of that one.',
       'took-a-screenshot': 'I took a screenshot. It still counts.',
       'whole-personality': 'That turn was my whole personality.',
-      'id-call-that-robbery': "I'd like to report a robbery.",
+      'id-call-that-robbery': "Officer, that's the one. That's the fist.",
       'say-nice-turn': `You couldn't just say "nice turn"?`,
     },
   },
@@ -819,11 +824,11 @@ const groups = [
       'that-was-my-sucker': 'That was my SUCKER!',
       'five-of-a-kind-punched': 'Five of a kind. FIVE. And you punched it.',
       'beautiful-sucker-animal': 'My beautiful Sucker. You animal.',
-      'never-forgive-you': "I'll never forgive you for that Sucker.",
+      'never-forgive-you': "I'd already named that Sucker. Gerald.",
       'roll-another-sucker': "Fine. I'll roll another Sucker.",
       'any-other-turn': 'Any other turn. ANY other turn!',
       'done-screaming': "I wasn't even done screaming about it.",
-      'sucker-whole-future': 'That Sucker had its whole life ahead of it.',
+      'sucker-whole-future': 'That Sucker had big plans this weekend.',
       'do-you-have-a-heart': 'Fifty points! Do you even HAVE a heart?',
     },
   },
@@ -839,7 +844,7 @@ const groups = [
       'four-furious': 'One, two, three, four, FURIOUS.',
       'broke-my-straight': 'You broke my straight. You broke ME.',
       'cut-in-line': 'Five in a row, and you had to cut in line.',
-      'they-looked-happy': 'They were all lined up. They looked happy.',
+      'they-looked-happy': 'My large straight is now a small puddle.',
     },
   },
   {
@@ -902,7 +907,7 @@ const groups = [
   {
     when: ['punched', 'hit-by-revenge-punch'],
     lines: {
-      'had-that-coming-still': 'Okay, I had that coming. STILL.',
+      'had-that-coming-still': "Okay, that's fair. STILL.",
       'my-good-eye': 'An eye for an eye? That was my GOOD eye.',
       'couldnt-let-it-go': "You just couldn't let it go, could you?",
     },
@@ -928,7 +933,7 @@ const groups = [
   {
     when: ['punched', 'still-winning'],
     lines: {
-      'still-winning-sucker': "I'm STILL winning, Sucker.",
+      'still-winning-sucker': "Ow. Anyway, how's second place?",
       'nice-punch-still-losing': "Nice punch. You're still losing.",
       'missed-my-lead': 'You punched my turn and missed my lead.',
       'fair-or-with-a-punch': "Can't beat me fair OR with a punch.",
@@ -968,7 +973,7 @@ const groups = [
   {
     when: ['punched', 'i-can-get-even'],
     lines: {
-      'next-turn-is-mine': 'Your next good turn is MINE.',
+      'next-turn-is-mine': "I'm about to be a very petty person.",
       'revenge-is-on-sale': "Revenge punches are on sale. I'm buying.",
       'grudge-i-can-afford': "I've got a grudge, and I can afford it.",
       'score-big-i-dare-you': 'Score big next turn. I dare you.',
@@ -1010,7 +1015,7 @@ const groups = [
     lines: {
       'punch-made-it-better': 'Your punch made it BETTER. Thanks!',
       'best-punch-i-ever-took': 'Best punch I ever took.',
-      'punch-was-a-gift': "That punch was a gift. I'm keeping it.",
+      'punch-was-a-gift': 'Your punch works better than coffee.',
       'thank-you-card': "I'm sending your fist a thank-you card.",
       'left-the-last-one-alone': "You should've left the last one alone.",
       'fist-on-my-team': 'Your fist is on MY team now.',
@@ -1022,7 +1027,7 @@ const groups = [
       'had-more-before': 'I had MORE before you showed up.',
       'last-one-was-better': 'The last one was better. You ruined it.',
       'happy-now': 'Happy now? Look what you made me score.',
-      'want-my-old-turn-back': 'I want my old turn back.',
+      'want-my-old-turn-back': 'This turn is a cheap knockoff. Your fault.',
       'fist-owes-an-apology': 'Your fist owes my scorecard an apology.',
       'punched-the-talent-out': 'You punched the talent right out of me.',
     },
