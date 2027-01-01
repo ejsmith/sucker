@@ -12,7 +12,7 @@ Use this checklist for store builds and any change to native dependencies, Expo 
   - Expected player mistakes are skipped: wrong or expired codes, auth rate limits, and game rule rejections (4xx game actions other than 401).
   - Network failures are tagged `network` and sent at most once per operation every 10 minutes.
   - Realtime reports a transient disconnect only if the shared game or player channel has not rejoined within 15 seconds. Permission errors still report immediately. On native, backgrounding drops the subscription and returning refreshes auth before rejoining.
-  - App errors with stack frames group by where they were thrown. Library, coded and frameless errors group by operation, code and normalized message.
+  - App errors with stack frames group by where they were thrown. Library, coded and frameless errors group by operation (when one is known), code and normalized message.
   - Messages, stacks and error details are redacted (`shared/redaction.ts`): emails, push tokens and endpoints, JWTs and database row values.
 - Render crashes are critical and tagged `render-crash`. Every event from a game screen carries `GameId`; game actions also carry `ActionType` and `RequestId`.
 - `game-action` reports faults with the same `GameId` and `RequestId`, even when it responds 4xx. Game rules reject with a plain `Error`; throw `InternalServerError` from `_shared/monitoring.ts` for server invariants so they are reported.

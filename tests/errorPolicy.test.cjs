@@ -84,7 +84,22 @@ test('library and frameless errors stack by operation, code and normalized messa
     true,
   );
   assert.equal(coded.key, 'Read session|Error|ERR_KEY_CHAIN|User interaction is not allowed.');
-  assert.equal(getManualStackingKey(new Error('x'), null, false), null);
+});
+
+test('frameless errors logged without an operation do not share a stack', () => {
+  const dropped = getManualStackingKey(new Error('channel error: transport failure'), null, false);
+  const denied = getManualStackingKey(
+    { code: '42501', message: 'new row violates row-level security policy for table "web_push_subscriptions"' },
+    null,
+    false,
+  );
+  assert.equal(dropped.key, '|Error||channel error: transport failure');
+  assert.equal(dropped.title, 'channel error: transport failure');
+  assert.equal(denied.key, '|Error|42501|new row violates row-level security policy for table "…"');
+  assert.equal(getManualStackingKey(namedError('AuthError', ''), null, false).title, 'AuthError');
+
+  const appError = new TypeError('x is undefined');
+  assert.equal(getManualStackingKey(appError, null, true), null);
 });
 
 test('messages are normalized without quoted values, ids, numbers or personal data', () => {

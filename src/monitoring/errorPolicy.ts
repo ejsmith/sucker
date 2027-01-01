@@ -60,20 +60,19 @@ export function classifyError(error: unknown): ErrorDisposition {
 }
 
 export function getManualStackingKey(error: unknown, operation: string | null, hasStackFrames: boolean) {
-  if (!operation) {
-    return null;
-  }
-
   const { code, message, name, status } = readError(error);
   // Supabase sends plain Errors from the same frames for unrelated channel failures.
-  if (hasStackFrames && code === null && !libraryErrorPattern.test(name) && !operation.startsWith('Realtime ')) {
+  if (hasStackFrames && code === null && !libraryErrorPattern.test(name) && !operation?.startsWith('Realtime ')) {
     return null;
   }
 
+  // Libraries log bare errors with no operation. Without a key of their own,
+  // the frameless ones would all share one stack.
   const qualifier = code ?? (typeof status === 'number' ? String(status) : '');
+  const title = redactSensitiveText(message) || name || 'Error';
   return {
-    key: `${operation}|${name || 'Error'}|${qualifier}|${normalizeMessage(message)}`,
-    title: `${operation}: ${redactSensitiveText(message)}`,
+    key: `${operation ?? ''}|${name || 'Error'}|${qualifier}|${normalizeMessage(message)}`,
+    title: operation ? `${operation}: ${title}` : title,
   };
 }
 

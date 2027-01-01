@@ -41,6 +41,8 @@ function loadApple({
 } = {}) {
   const calls = [];
   const activity = [];
+  const reports = [];
+  const markedErrors = [];
   let nextNonce = 0;
   let userReads = 0;
   let storedSession = null;
@@ -49,7 +51,15 @@ function loadApple({
   const synchronizationTokens = [];
   const authResult = { data: { session }, error: authError ?? null };
   const modules = {
-    '../monitoring/exceptionless': { reportError: async () => {} },
+    '../monitoring/exceptionless': {
+      markErrorReported: (error) => {
+        markedErrors.push(error);
+        return error;
+      },
+      reportError: async (error, context) => {
+        reports.push({ error, operation: context.Operation });
+      },
+    },
     './appleIdentity': identityExports,
     'expo-apple-authentication': {
       isAvailableAsync: async () => {
@@ -123,6 +133,8 @@ function loadApple({
     authenticate: exports.authenticateWithApple,
     calls,
     activity,
+    reports,
+    markedErrors,
     refreshInputs,
     signOutOptions,
     synchronizationTokens,
@@ -277,8 +289,30 @@ test('missing Apple tokens and native failures do not create sessions', async ()
   const missing = loadApple({ token: null });
   await assert.rejects(missing.authenticate(), /did not return a sign-in token/);
   assert.equal(missing.calls.length, 1);
-  const failure = new Error('Apple unavailable');
-  await assert.rejects(loadApple({ appleError: failure }).authenticate(), (error) => error === failure);
+});
+
+test('a native Apple failure reports the original error once and shows the player what to do', async () => {
+  const appleError = Object.assign(
+    new Error('RequestUnknownException: The authorization attempt failed for an unknown reason'),
+    { code: 'ERR_REQUEST_UNKNOWN' },
+  );
+  for (const [action, message] of [
+    ['signIn', "Apple sign-in didn't work. Try again or use email."],
+    ['link', "Apple couldn't be connected. Please try again."],
+  ]) {
+    const { authenticate, calls, markedErrors, reports } = loadApple({ appleError });
+    await assert.rejects(authenticate(action), (error) => {
+      assert.equal(error.message, message);
+      // Marked as reported, so the caller that displays it does not report it again.
+      assert.deepEqual(markedErrors, [error]);
+      return true;
+    });
+    assert.deepEqual(reports, [{ error: appleError, operation: 'Continue with Apple' }]);
+    assert.deepEqual(
+      calls.map(([kind]) => kind),
+      ['apple'],
+    );
+  }
 });
 
 test('unavailable devices and missing configuration cannot start sign-in', async () => {
