@@ -20,6 +20,7 @@ import {
   createGame,
   getSuckerPunchCost,
   getSuckerPunchKind,
+  isReplayUntouched,
   getWinnerId,
   hasExtraSuckerBonus,
   maxAvailableRolls,
@@ -48,6 +49,10 @@ import {
   type ComputerTurnResult,
   type LocalPendingTurn,
 } from './src/game/computer';
+import { dealPartingShots, dealTaunts } from './src/game/dealLines';
+import { isAboutPunch, isTauntFresh, mergeTaunts, type TauntMoment } from './src/multiplayer/tauntMoments';
+import { getPartingShotFacts, getPunchReplyFacts, getTauntFacts } from './src/game/lineFacts';
+import { dealAndRemember, loadDealtLines } from './src/multiplayer/dealtLines';
 import { describeTurnSpend } from './src/game/turnSpend';
 import { reportError, reportErrorMessage, setMonitoringGame } from './src/monitoring/exceptionless';
 import type { DieValue, GameState, ScoreCategory, SuckerPunchOutcome } from './src/game';
@@ -62,14 +67,14 @@ import {
   buyRemoteExtraRoll,
   createGameAgainst,
   createRematch,
-  getLatestRemoteTaunt,
+  getRecentRemoteTaunts,
   getRemoteTauntOpportunity,
   getLatestRemoteBlockedSuckerPunch,
   GameUnavailableError,
   getGame,
   getTurn,
   hasSeenRageQuit,
-  hasSeenRemoteTaunt,
+  getUnseenRemoteTaunts,
   hasPendingMultiplayerAction,
   markRageQuitSeen,
   markRemoteGameResultSeen,
@@ -135,12 +140,18 @@ import { CategoryTileFace, lowerCategories, upperCategories } from './src/ui/Cat
 import { GameLayoutContext, useGameLayout } from './src/ui/gameLayoutContext';
 import { rageQuitRematchCooldownMs, RageQuitDialog } from './src/ui/RageQuit';
 import { getTableFlipBoardStyle, getTableFlipTrayStyle, runTableFlip, TableFlipDebris } from './src/ui/TableFlip';
-import { getRageQuitReplyText, rageQuitReplies, type RageQuitReplyId } from './shared/rageQuit';
-import { getPartingShotHand, type PartingShotLineId } from './shared/partingShots';
+import { getRageQuitReplyText, type RageQuitReplyId } from './shared/rageQuit';
+import {
+  getPartingShotResult,
+  hasOpponentSpoken,
+  type PartingShotLine,
+  type PartingShotLineId,
+} from './shared/partingShots';
 import { useGameRecap } from './src/multiplayer/useGameRecap';
 import { describeGameResult } from './src/game/gameResult';
 import { GameOverHighlights, LastWord, PartingShotSheet, RatingChange } from './src/ui/GameRecap';
 import { GameOverRecap, type RecapTab } from './src/ui/GameRecapPage';
+import { RageQuitReplies } from './src/ui/RageQuitReplies';
 import { useHaptics } from './src/haptics/HapticsProvider';
 import { bonusVisualColors } from './src/ui/bonusVisuals';
 import { CloseIcon } from './src/ui/ControlIcon';
@@ -154,7 +165,7 @@ import {
   type SuckerStatAction,
   type SuckerStatTurn,
 } from './shared/stats';
-import { getTauntText, getTauntsForScenario, type TauntId } from './shared/taunts';
+import { getTauntText, type Taunt, type TauntId } from './shared/taunts';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 type ScoreFlyDie = {
@@ -354,6 +365,7 @@ const backSwipeTriggerDistance = 76;
 const backSwipeMinimumMove = 18;
 const backSwipeVelocity = 0.45;
 const nextTurnDialogDelayMs = 1000;
+const noRemoteTaunts: RemoteTaunt[] = [];
 const nextTurnListRefreshMs = 5000;
 const bonusValueColor = bonusVisualColors.face;
 const bonusFlashColor = bonusVisualColors.flash;
@@ -526,7 +538,7 @@ export function RemoteGameScreen({
   const [removedGameId, setRemovedGameId] = useState<string | null>(null);
   const isGameRemoved = removedGameId === gameId;
   const isShowingCachedGame = serverGame === null && cachedGame !== null;
-  const [remoteTaunt, setRemoteTaunt] = useState<RemoteTaunt | null>(null);
+  const [remoteTaunts, setRemoteTaunts] = useState<RemoteTaunt[]>([]);
   const [remoteTauntOpportunity, setRemoteTauntOpportunity] = useState<RemoteTauntOpportunity | null>(null);
   const [tauntOpportunityRefreshKey, setTauntOpportunityRefreshKey] = useState(0);
   const [remoteLastTurn, setRemoteLastTurn] = useState<RemoteTurnRow | null>(null);
@@ -618,6 +630,10 @@ export function RemoteGameScreen({
   const retryRemoteLoadRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
+    void loadDealtLines();
+  }, []);
+
+  useEffect(() => {
     setMonitoringGame(gameId);
     return () => setMonitoringGame(null);
   }, [gameId]);
@@ -659,13 +675,14 @@ export function RemoteGameScreen({
       if (!isMounted) return;
       if (profileIdRef.current && profileIdRef.current !== signedInProfileId) {
         setRemoteGame(null);
+        setRemoteTaunts([]);
       }
       profileIdRef.current = signedInProfileId;
       setProfileId(signedInProfileId);
-      const [, latestTaunt] = await Promise.all([refresh.refresh(), getLatestRemoteTaunt(gameId, signedInProfileId)]);
+      const [, recentTaunts] = await Promise.all([refresh.refresh(), getRecentRemoteTaunts(gameId, signedInProfileId)]);
       if (isMounted) {
         setLoadError(null);
-        setRemoteTaunt(latestTaunt);
+        setRemoteTaunts((current) => mergeTaunts(current, recentTaunts));
       }
     }
 
@@ -744,10 +761,9 @@ export function RemoteGameScreen({
           return;
         }
 
-        if (taunt.actorId === profileIdRef.current) {
-          setTauntOpportunityRefreshKey((current) => current + 1);
-        } else {
-          setRemoteTaunt(taunt);
+        setTauntOpportunityRefreshKey((current) => current + 1);
+        if (taunt.actorId !== profileIdRef.current) {
+          setRemoteTaunts((current) => mergeTaunts(current, [taunt]));
         }
       },
       (status) => {
@@ -761,13 +777,13 @@ export function RemoteGameScreen({
         }
 
         setTauntOpportunityRefreshKey((current) => current + 1);
-        void getLatestRemoteTaunt(gameId, currentProfileId)
-          .then((latestTaunt) => {
+        void getRecentRemoteTaunts(gameId, currentProfileId)
+          .then((recentTaunts) => {
             if (isMounted) {
-              setRemoteTaunt(latestTaunt);
+              setRemoteTaunts((current) => mergeTaunts(current, recentTaunts));
             }
           })
-          .catch((tauntError) => console.warn('Unable to refresh latest taunt', tauntError));
+          .catch((tauntError) => console.warn('Unable to refresh recent taunts', tauntError));
       },
       () => setTauntOpportunityRefreshKey((current) => current + 1),
     );
@@ -889,6 +905,13 @@ export function RemoteGameScreen({
     // pendingActions changes after every recovery pass.
   }, [gameId, isAppActive, isRecovering, isUnresolvedActionRecovered, pendingActions, profileId, unresolvedRequestId]);
 
+  // A punch marks the latest turn and hands it back to its player without
+  // changing last_turn_id, so load the turn again to notice it.
+  const wasLastTurnHandedBack = Boolean(
+    remoteGame?.status === 'active' &&
+    remoteLastTurn?.id === remoteGame.last_turn_id &&
+    remoteLastTurn.player_id === remoteGame.current_player_id,
+  );
   useEffect(() => {
     let isMounted = true;
     const turnId = remoteGame?.last_turn_id;
@@ -909,14 +932,14 @@ export function RemoteGameScreen({
         if (isMounted) {
           setError(reportErrorMessage(turnError, 'Unable to load latest turn.'));
           setRemoteLastTurnLoadFailedId(turnId);
-          setRemoteLastTurn(null);
+          setRemoteLastTurn((current) => (current?.id === turnId ? current : null));
         }
       });
 
     return () => {
       isMounted = false;
     };
-  }, [remoteGame?.last_turn_id]);
+  }, [remoteGame?.last_turn_id, wasLastTurnHandedBack]);
 
   // Rolls and holds update the game row too; the taunt check only depends on
   // the turn and on punches, which change the status or the current player.
@@ -975,11 +998,11 @@ export function RemoteGameScreen({
     }
 
     const interval = setInterval(() => {
-      void Promise.all([getGame(gameId), getLatestRemoteTaunt(gameId, profileId)])
-        .then(([nextGame, latestTaunt]) => {
+      void Promise.all([getGame(gameId), getRecentRemoteTaunts(gameId, profileId)])
+        .then(([nextGame, recentTaunts]) => {
           refreshRemoteGameRef.current?.invalidate();
           setRemoteGame(nextGame);
-          setRemoteTaunt(latestTaunt);
+          setRemoteTaunts((current) => mergeTaunts(current, recentTaunts));
           if (profileIdRef.current) {
             onGameChange(profileIdRef.current, nextGame);
           }
@@ -1136,7 +1159,7 @@ export function RemoteGameScreen({
     setError(null);
     refreshRemoteGameRef.current?.invalidate();
     setRemoteGame(null);
-    setRemoteTaunt(null);
+    setRemoteTaunts([]);
     setRemoteTauntOpportunity(null);
     setRemoteLastTurn(null);
     setRemoteLastTurnLoadFailedId(null);
@@ -1185,8 +1208,8 @@ export function RemoteGameScreen({
     }
 
     let isCurrent = true;
-    void Promise.all([getGame(gameId), getLatestRemoteTaunt(gameId, profileId)])
-      .then(([nextGame, latestTaunt]) => {
+    void Promise.all([getGame(gameId), getRecentRemoteTaunts(gameId, profileId)])
+      .then(([nextGame, recentTaunts]) => {
         if (!isCurrent) {
           return;
         }
@@ -1195,7 +1218,7 @@ export function RemoteGameScreen({
         setRemovedGameId(null);
         refreshRemoteGameRef.current?.invalidate();
         setRemoteGame(nextGame);
-        setRemoteTaunt(latestTaunt);
+        setRemoteTaunts((current) => mergeTaunts(current, recentTaunts));
         if (profileId) {
           onGameChange(profileId, nextGame);
           if (!nextTurnPromptRef.current && shouldShowNextTurnsAfterAction(nextGame, profileId)) {
@@ -1374,7 +1397,7 @@ export function RemoteGameScreen({
       remoteLastTurn={remoteLastTurn}
       remoteLastTurnLoadFailedId={remoteLastTurnLoadFailedId}
       remoteLastTurnId={remoteGame.last_turn_id}
-      remoteTaunt={remoteTaunt}
+      remoteTaunts={remoteTaunts}
       remoteTauntOpportunity={remoteTauntOpportunity}
       remoteStatus={remoteGame.status}
     />
@@ -1441,7 +1464,7 @@ export function LocalGameScreen({
   remoteLastTurn,
   remoteLastTurnLoadFailedId,
   remoteLastTurnId,
-  remoteTaunt,
+  remoteTaunts = noRemoteTaunts,
   remoteTauntOpportunity,
   remoteStatus,
 }: {
@@ -1469,7 +1492,7 @@ export function LocalGameScreen({
   remoteLastTurn?: RemoteTurnRow | null;
   remoteLastTurnLoadFailedId?: string | null;
   remoteLastTurnId?: string | null;
-  remoteTaunt?: RemoteTaunt | null;
+  remoteTaunts?: RemoteTaunt[];
   remoteTauntOpportunity?: RemoteTauntOpportunity | null;
   remoteStatus?: RemoteGameStatus;
 }) {
@@ -1516,10 +1539,12 @@ export function LocalGameScreen({
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const { play: playHaptic, cancel: cancelHaptics } = useHaptics();
   const [isTauntPickerOpen, setIsTauntPickerOpen] = useState(false);
+  const [tauntHand, setTauntHand] = useState<Taunt[]>([]);
   const [isSendingTaunt, setIsSendingTaunt] = useState(false);
-  const [sentTauntTurnId, setSentTauntTurnId] = useState<string | null>(null);
-  const [pendingIncomingTaunt, setPendingIncomingTaunt] = useState<RemoteTaunt | null>(null);
-  const [visibleIncomingTaunt, setVisibleIncomingTaunt] = useState<RemoteTaunt | null>(null);
+  const [sentTauntKey, setSentTauntKey] = useState<string | null>(null);
+  // Unseen taunts from the opponent, oldest first.
+  const [incomingTaunts, setIncomingTaunts] = useState<RemoteTaunt[]>([]);
+  const [dismissedPunchPromptTurnId, setDismissedPunchPromptTurnId] = useState<string | null>(null);
   const [showStatsPage, setShowStatsPage] = useState(false);
   const [playerStatsTarget, setPlayerStatsTarget] = useState<'me' | 'opponent' | null>(null);
   const [isTokenMenuOpen, setIsTokenMenuOpen] = useState(false);
@@ -1529,6 +1554,11 @@ export function LocalGameScreen({
   const [isSendingRageReply, setIsSendingRageReply] = useState(false);
   const [isSendingPartingShot, setIsSendingPartingShot] = useState(false);
   const [partingShotSheetGameId, setPartingShotSheetGameId] = useState<string | null>(null);
+  // The lines on offer, and whether they were dealt as an answer.
+  const [partingShotDeal, setPartingShotDeal] = useState<{ hand: PartingShotLine[]; isAnswer: boolean }>({
+    hand: [],
+    isAnswer: false,
+  });
   const [recapPageGameId, setRecapPageGameId] = useState<string | null>(null);
   const [recapPageInitialTab, setRecapPageInitialTab] = useState<RecapTab>('scorecard');
   const [partingShotFailed, setPartingShotFailed] = useState(false);
@@ -1586,7 +1616,7 @@ export function LocalGameScreen({
   const lastRemoteBlockedPunchNoticeId = useRef<string | null>(null);
   const remoteBlockedPunchRevealCheckTurnId = useRef<string | null>(null);
   const [lastAnimatedRemoteScoreTurnId, setLastAnimatedRemoteScoreTurnId] = useState<string | null>(null);
-  const lastQueuedIncomingTauntId = useRef<string | null>(null);
+  const queuedIncomingTauntIds = useRef<Set<string>>(new Set());
   const suckerRollNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suckerPunchWipeStartTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [visibleRemoteTurnId, setVisibleRemoteTurnId] = useState<string | null>(null);
@@ -1629,7 +1659,6 @@ export function LocalGameScreen({
   }, [onExit]);
   const backSwipeResponder = useBackSwipeResponder(Boolean(onExit), exitGame);
   const game = isRemoteGame ? (visibleRemoteGame ?? remoteGame ?? localGame) : localGame;
-  const incomingTauntRollNumber = remoteGame?.rollNumber ?? game.rollNumber;
   const avatarProfileIds = [
     ...new Set([
       ...game.players.map((player) => player.id),
@@ -1682,7 +1711,16 @@ export function LocalGameScreen({
   const isPostPunchTauntOpportunity = Boolean(
     remoteTauntOpportunity?.source === 'punch' && remoteStatus === 'active' && game.rollNumber === 0,
   );
-  const tauntOpportunityTurnId = remoteTauntOpportunity?.turnId ?? null;
+  const isPunchReplyOpportunity = Boolean(
+    remoteTauntOpportunity?.source === 'punched' &&
+    remoteStatus === 'active' &&
+    currentPlayer.id === myProfileId &&
+    isReplayUntouched(game),
+  );
+  // A turn gets one taunt, plus a reply if it is punched.
+  const tauntOpportunityKey = remoteTauntOpportunity
+    ? `${remoteTauntOpportunity.source}:${remoteTauntOpportunity.turnId}`
+    : null;
   const canTaunt = Boolean(
     isRemoteGame &&
     remoteStatus &&
@@ -1692,16 +1730,14 @@ export function LocalGameScreen({
     remoteLastTurn.id === remoteLastTurnId &&
     remoteTauntOpportunity &&
     remoteTauntOpportunity.turnId === remoteLastTurnId &&
-    (isPostTurnTauntOpportunity || isPostPunchTauntOpportunity) &&
+    (isPostTurnTauntOpportunity || isPostPunchTauntOpportunity || isPunchReplyOpportunity) &&
     !remoteTauntOpportunity.hasTaunted &&
-    sentTauntTurnId !== tauntOpportunityTurnId &&
+    sentTauntKey !== tauntOpportunityKey &&
     !suckerPunchDialog &&
     !isScoring &&
     !isRemoteBusy &&
     !isSendingTaunt,
   );
-  const tauntScenario = remoteTauntOpportunity?.scenario ?? 'base';
-  const availableTaunts = getTauntsForScenario(tauntScenario);
   const activePlayerViewIndex = currentPlayer.id === homePlayer.id ? 0 : 1;
   const canPlaySelected =
     selectedCategory !== null &&
@@ -1848,12 +1884,12 @@ export function LocalGameScreen({
   // its buttons don't change under the player's finger when the server catches up.
   const showRecap = Boolean(isRemoteGame && gameOverVisible && !rageQuit && !timedOut);
   const recapGameId = showRecap && isRemoteGameFinished ? game.id : null;
-  const partingShotHand = isRemoteGameFinished && myProfileId ? getPartingShotHand(game, myProfileId) : null;
+  const canSayLastWord = Boolean(isRemoteGameFinished && myProfileId && getPartingShotResult(game, myProfileId));
   // Set when a send fails. The game stays busy while the app retries a line that
   // lost its connection, so until that ends the line may still go through.
   const isPartingShotQueued = partingShotFailed && isRemoteBusy;
   const isRecapOverlayOpen =
-    showRecap && (recapPageGameId === game.id || (Boolean(partingShotHand) && partingShotSheetGameId === game.id));
+    showRecap && (recapPageGameId === game.id || (canSayLastWord && partingShotSheetGameId === game.id));
   // The recap page and the last-word sheet sit inside the game screen, so the
   // Game Over panel and the board behind them are hidden from screen readers
   // one by one while either is open.
@@ -1875,7 +1911,7 @@ export function LocalGameScreen({
   // Once the line lands, now or after a retry, the open sheet and the button
   // that opened it are gone, so land on the line just sent. A web heading can't
   // take focus, so web goes to the Recap button beside it.
-  const isPartingShotSent = showRecap && isRemoteGameFinished && !partingShotHand && partingShotSheetGameId === game.id;
+  const isPartingShotSent = showRecap && isRemoteGameFinished && !canSayLastWord && partingShotSheetGameId === game.id;
   useEffect(() => {
     if (!isPartingShotSent) return;
     const frame = requestAnimationFrame(() =>
@@ -1883,6 +1919,27 @@ export function LocalGameScreen({
     );
     return () => cancelAnimationFrame(frame);
   }, [isPartingShotSent]);
+
+  const dealLastWords = useCallback(() => {
+    if (!myProfileId) return;
+    const facts = getPartingShotFacts(game, myProfileId, currentRecap);
+    setPartingShotDeal({
+      hand: dealAndRemember((options) => dealPartingShots(facts, options)),
+      isAnswer: facts.has('replying'),
+    });
+  }, [currentRecap, game, myProfileId]);
+
+  // The other player spoke while the sheet was open, so lines dealt for going
+  // first no longer fit. A line already on its way stays.
+  const isLastWordDealStale =
+    canSayLastWord &&
+    partingShotSheetGameId === game.id &&
+    !isSendingPartingShot &&
+    !isPartingShotQueued &&
+    partingShotDeal.isAnswer !== hasOpponentSpoken(game.partingShots, homePlayer.id);
+  useEffect(() => {
+    if (isLastWordDealStale) dealLastWords();
+  }, [dealLastWords, isLastWordDealStale]);
 
   useEffect(() => {
     if (!rageQuitGameId) {
@@ -1997,6 +2054,40 @@ export function LocalGameScreen({
       remoteOpponentTurnNeedsReveal ||
       revealingRemoteTurnId === remoteLastTurnId),
   );
+  const isRemoteLastTurnLoaded = (remoteLastTurn?.id ?? null) === (remoteLastTurnId ?? null);
+  const isReaderRolling = Boolean(
+    remoteGame && remoteGame.rollNumber > 0 && remoteGame.players[remoteGame.currentPlayerIndex]?.id === myProfileId,
+  );
+  const tauntRollNumber = remoteGame?.rollNumber ?? game.rollNumber;
+  const tauntMoment: TauntMoment = {
+    isReaderRolling,
+    lastTurn: remoteLastTurn ?? null,
+    lastTurnId: remoteLastTurnId ?? null,
+    rollNumber: tauntRollNumber,
+  };
+  const staleIncomingTaunts = incomingTaunts.filter((taunt) => !isTauntFresh(taunt, tauntMoment));
+  const canShowTauntBubble =
+    !isTauntPickerOpen &&
+    !isScoring &&
+    !opponentTurnReveal &&
+    scoreFlyDice.length === 0 &&
+    !scoreFlyNumber &&
+    !revealingRemoteTurnId &&
+    !remoteOpponentTurnNeedsReveal &&
+    !shouldHoldRemoteTurnReveal &&
+    !showSuckerPunchNotice &&
+    !suckerPunchWipe &&
+    remoteStatus !== 'complete';
+  const visibleIncomingTaunts = canShowTauntBubble
+    ? incomingTaunts.filter((taunt) => isTauntFresh(taunt, tauntMoment))
+    : [];
+  const canReplyToPunch = canTaunt && isPunchReplyOpportunity;
+  // Asked even when the puncher said nothing.
+  const showPunchReplyPrompt =
+    canShowTauntBubble &&
+    canReplyToPunch &&
+    remoteLastTurn?.status === 'punched' &&
+    dismissedPunchPromptTurnId !== remoteLastTurnId;
   const sectionBonusScale = sectionBonusPulse.interpolate({
     inputRange: [0, 0.28, 0.52, 0.76, 1],
     outputRange: [1, 2.45, 1.34, 1.1, 1],
@@ -2016,10 +2107,9 @@ export function LocalGameScreen({
 
   useEffect(() => {
     setIsTauntPickerOpen(false);
-    setSentTauntTurnId(null);
-    setPendingIncomingTaunt(null);
-    setVisibleIncomingTaunt(null);
-    lastQueuedIncomingTauntId.current = null;
+    setSentTauntKey(null);
+    setIncomingTaunts([]);
+    queuedIncomingTauntIds.current = new Set();
   }, [game.id]);
 
   useEffect(() => {
@@ -2445,103 +2535,76 @@ export function LocalGameScreen({
     shouldHoldRemoteTurnReveal,
   ]);
 
+  // Queue what the opponent said that this device hasn't shown. A taunt can
+  // arrive before the turn it answers, so it waits until the game catches up.
   useEffect(() => {
-    if (
-      !isRemoteGame ||
-      !myProfileId ||
-      !remoteTaunt ||
-      remoteTaunt.actorId === myProfileId ||
-      remoteStatus === 'complete' ||
-      incomingTauntRollNumber > 0 ||
-      remoteTaunt.turnId !== remoteLastTurnId ||
-      lastQueuedIncomingTauntId.current === remoteTaunt.id
-    ) {
+    const isLastTurnSettled = isRemoteLastTurnLoaded || remoteLastTurnLoadFailedId === remoteLastTurnId;
+    if (!isRemoteGame || !myProfileId || remoteStatus === 'complete' || !isLastTurnSettled) {
       return;
     }
 
-    const incomingTaunt = remoteTaunt;
+    const moment = {
+      isReaderRolling,
+      lastTurn: remoteLastTurn ?? null,
+      lastTurnId: remoteLastTurnId ?? null,
+      rollNumber: tauntRollNumber,
+    };
+    const newTaunts = remoteTaunts.filter(
+      (taunt) => !queuedIncomingTauntIds.current.has(taunt.id) && isTauntFresh(taunt, moment),
+    );
+    if (newTaunts.length === 0) {
+      return;
+    }
+
     let isCurrent = true;
-    lastQueuedIncomingTauntId.current = incomingTaunt.id;
-    void hasSeenRemoteTaunt(game.id, myProfileId, incomingTaunt.id)
-      .then((hasSeenTaunt) => {
-        if (isCurrent && !hasSeenTaunt) {
-          setPendingIncomingTaunt(incomingTaunt);
-        }
-      })
+    void getUnseenRemoteTaunts(game.id, myProfileId, remoteTaunts)
       .catch((seenTauntError) => {
-        console.warn('Unable to check whether the taunt was seen', seenTauntError);
-        if (isCurrent) {
-          setPendingIncomingTaunt(incomingTaunt);
+        console.warn('Unable to check which taunts were seen', seenTauntError);
+        return remoteTaunts;
+      })
+      .then((unseenTaunts) => {
+        if (!isCurrent) {
+          return;
         }
+        newTaunts.forEach((taunt) => queuedIncomingTauntIds.current.add(taunt.id));
+        setIncomingTaunts((current) => [...current, ...newTaunts.filter((taunt) => unseenTaunts.includes(taunt))]);
       });
 
     return () => {
       isCurrent = false;
     };
-  }, [game.id, incomingTauntRollNumber, isRemoteGame, myProfileId, remoteLastTurnId, remoteStatus, remoteTaunt]);
-
-  useEffect(() => {
-    const incomingTaunts = [pendingIncomingTaunt, visibleIncomingTaunt].filter(
-      (incomingTaunt): incomingTaunt is RemoteTaunt => Boolean(incomingTaunt),
-    );
-    if (
-      !isRemoteGame ||
-      !myProfileId ||
-      incomingTaunts.length === 0 ||
-      (incomingTauntRollNumber === 0 &&
-        incomingTaunts.every((incomingTaunt) => incomingTaunt.turnId === remoteLastTurnId))
-    ) {
-      return;
-    }
-
-    const latestIncomingTaunt = incomingTaunts.reduce((latest, incomingTaunt) =>
-      latest.createdAt >= incomingTaunt.createdAt ? latest : incomingTaunt,
-    );
-    void markRemoteTauntSeen(game.id, myProfileId, latestIncomingTaunt.id).catch((seenTauntError) =>
-      console.warn('Unable to remember the dismissed taunt', seenTauntError),
-    );
-    setPendingIncomingTaunt(null);
-    setVisibleIncomingTaunt(null);
   }, [
     game.id,
-    incomingTauntRollNumber,
+    isReaderRolling,
     isRemoteGame,
+    isRemoteLastTurnLoaded,
     myProfileId,
-    pendingIncomingTaunt,
+    remoteLastTurn,
     remoteLastTurnId,
-    visibleIncomingTaunt,
+    remoteLastTurnLoadFailedId,
+    remoteStatus,
+    remoteTaunts,
+    tauntRollNumber,
   ]);
 
-  useEffect(() => {
-    if (
-      !pendingIncomingTaunt ||
-      visibleIncomingTaunt ||
-      isTauntPickerOpen ||
-      isScoring ||
-      opponentTurnReveal ||
-      scoreFlyDice.length > 0 ||
-      scoreFlyNumber ||
-      revealingRemoteTurnId ||
-      remoteOpponentTurnNeedsReveal ||
-      shouldHoldRemoteTurnReveal
-    ) {
+  function markIncomingTauntsSeen(taunts: RemoteTaunt[]) {
+    const latestTaunt = taunts.at(-1);
+    if (!myProfileId || !latestTaunt) {
       return;
     }
 
-    setPendingIncomingTaunt(null);
-    setVisibleIncomingTaunt(pendingIncomingTaunt);
-  }, [
-    isScoring,
-    isTauntPickerOpen,
-    opponentTurnReveal,
-    pendingIncomingTaunt,
-    remoteOpponentTurnNeedsReveal,
-    revealingRemoteTurnId,
-    scoreFlyDice.length,
-    scoreFlyNumber,
-    shouldHoldRemoteTurnReveal,
-    visibleIncomingTaunt,
-  ]);
+    setIncomingTaunts((current) => current.filter((taunt) => !taunts.includes(taunt)));
+    void markRemoteTauntSeen(game.id, myProfileId, latestTaunt.id).catch((seenTauntError) =>
+      console.warn('Unable to remember the dismissed taunt', seenTauntError),
+    );
+  }
+
+  // Drop taunts the game has moved past.
+  useEffect(() => {
+    if (isRemoteLastTurnLoaded && staleIncomingTaunts.length > 0) {
+      markIncomingTauntsSeen(staleIncomingTaunts);
+    }
+  });
 
   async function refreshVisibleStats() {
     if (!isRemoteGame) {
@@ -2593,27 +2656,9 @@ export function LocalGameScreen({
     setVisibleRemoteGame(nextGame);
   }
 
-  function markIncomingTauntsSeen(...incomingTaunts: Array<RemoteTaunt | null>) {
-    if (!isRemoteGame || !myProfileId) {
-      return;
-    }
-
-    const latestIncomingTaunt = incomingTaunts.reduce<RemoteTaunt | null>((latest, incomingTaunt) => {
-      if (!incomingTaunt || (latest && latest.createdAt >= incomingTaunt.createdAt)) {
-        return latest;
-      }
-      return incomingTaunt;
-    }, null);
-    if (latestIncomingTaunt) {
-      void markRemoteTauntSeen(game.id, myProfileId, latestIncomingTaunt.id).catch((seenTauntError) =>
-        console.warn('Unable to remember the dismissed taunt', seenTauntError),
-      );
-    }
-  }
-
-  function dismissIncomingTaunt() {
-    markIncomingTauntsSeen(visibleIncomingTaunt);
-    setVisibleIncomingTaunt(null);
+  function dismissTauntBubble() {
+    markIncomingTauntsSeen(visibleIncomingTaunts);
+    setDismissedPunchPromptTurnId(remoteLastTurnId ?? null);
   }
 
   function settleRemoteOptimisticAction(
@@ -2644,13 +2689,9 @@ export function LocalGameScreen({
     setIsChoosingSuckerDeal(false);
 
     if (isRemoteGame && remoteHandlers) {
-      const pendingTaunt = pendingIncomingTaunt;
-      const visibleTaunt = visibleIncomingTaunt;
       const nextGamePromise = remoteHandlers.onRoll(sourceGame.held).then((nextGame) => {
         if (nextGame) {
-          markIncomingTauntsSeen(pendingTaunt, visibleTaunt);
-          setPendingIncomingTaunt(null);
-          setVisibleIncomingTaunt(null);
+          markIncomingTauntsSeen(incomingTaunts);
         }
         return nextGame;
       });
@@ -3460,6 +3501,7 @@ export function LocalGameScreen({
   function openPartingShotSheet() {
     // A line still waiting to send keeps its notice.
     setPartingShotFailed((failed) => failed && isRemoteBusy);
+    if (!isPartingShotQueued) dealLastWords();
     setPartingShotSheetGameId(game.id);
   }
 
@@ -3768,6 +3810,31 @@ export function LocalGameScreen({
     });
   }
 
+  function openTauntPicker() {
+    if (!remoteTauntOpportunity || !remoteLastTurn || !myProfileId) return;
+    const { punch, source } = remoteTauntOpportunity;
+    const facts =
+      source === 'punched' && punch
+        ? getPunchReplyFacts({
+            game,
+            myEarlierTauntId: remoteTauntOpportunity.myEarlierTauntId,
+            playerId: myProfileId,
+            punch,
+            theyTaunted: remoteTauntOpportunity.theyTaunted,
+            turn: remoteLastTurn,
+          })
+        : getTauntFacts({
+            canRespond: remoteStatus === 'response_window',
+            erased: remoteTauntOpportunity.erased,
+            game,
+            playerId: myProfileId,
+            punch,
+            turn: remoteLastTurn,
+          });
+    setTauntHand(dealAndRemember((options) => dealTaunts(facts, options)));
+    setIsTauntPickerOpen(true);
+  }
+
   async function handleSendTaunt(tauntId: TauntId) {
     if (!remoteHandlers || !canTaunt) {
       return;
@@ -3779,7 +3846,7 @@ export function LocalGameScreen({
       () => setIsSendingTaunt(false),
     );
     if (result) {
-      setSentTauntTurnId(tauntOpportunityTurnId);
+      setSentTauntKey(tauntOpportunityKey);
       setIsTauntPickerOpen(false);
     }
   }
@@ -4097,9 +4164,9 @@ export function LocalGameScreen({
           {canTaunt && !isTauntPickerOpen && (
             <Pressable
               accessibilityHint="Opens a list of trash-talking taunts"
-              accessibilityLabel="Pick a taunt"
+              accessibilityLabel={isPunchReplyOpportunity ? 'Fire back at the punch' : 'Pick a taunt'}
               accessibilityRole="button"
-              onPress={() => setIsTauntPickerOpen(true)}
+              onPress={openTauntPicker}
               style={({ pressed }) => [
                 styles.tauntMenuButton,
                 {
@@ -4201,7 +4268,7 @@ export function LocalGameScreen({
                         { fontSize: gameLayout.unit(17), lineHeight: gameLayout.unit(20) },
                       ]}
                     >
-                      SEND A MESSAGE
+                      {isPunchReplyOpportunity ? 'FIRE BACK' : 'SEND A MESSAGE'}
                     </Text>
                   </View>
                   <Pressable
@@ -4223,7 +4290,7 @@ export function LocalGameScreen({
                   </Pressable>
                 </View>
                 <View style={[styles.tauntOptions, { gap: gameLayout.unit(7), marginTop: gameLayout.unit(9) }]}>
-                  {availableTaunts.map((taunt) => (
+                  {tauntHand.map((taunt) => (
                     <Pressable
                       accessibilityLabel={`Send taunt: ${taunt.text}`}
                       accessibilityRole="button"
@@ -4259,7 +4326,7 @@ export function LocalGameScreen({
             </View>
           )}
 
-          {visibleIncomingTaunt && !isTauntPickerOpen && remoteStatus !== 'complete' && (
+          {(visibleIncomingTaunts.length > 0 || showPunchReplyPrompt) && (
             <View
               pointerEvents="box-none"
               style={[
@@ -4297,20 +4364,74 @@ export function LocalGameScreen({
                 ]}
                 testID="received-taunt-pointer"
               />
-              <Text maxFontSizeMultiplier={1.2} style={[styles.receivedTauntName, { fontSize: gameLayout.unit(10) }]}>
-                {opponentPlayer.name} says
-              </Text>
-              <Text
-                maxFontSizeMultiplier={1.2}
-                style={[styles.receivedTauntText, { fontSize: gameLayout.unit(17), lineHeight: gameLayout.unit(20) }]}
-              >
-                {getTauntText(visibleIncomingTaunt.tauntId)}
-              </Text>
+              {visibleIncomingTaunts.map((taunt, index) => (
+                <View key={taunt.id} style={index > 0 && { marginTop: gameLayout.unit(8) }}>
+                  <Text
+                    maxFontSizeMultiplier={1.2}
+                    style={[styles.receivedTauntName, { fontSize: gameLayout.unit(10) }]}
+                  >
+                    {opponentPlayer.name} {isAboutPunch(taunt) ? 'on that punch' : 'says'}
+                  </Text>
+                  <Text
+                    maxFontSizeMultiplier={1.2}
+                    style={[
+                      styles.receivedTauntText,
+                      { fontSize: gameLayout.unit(17), lineHeight: gameLayout.unit(20) },
+                    ]}
+                  >
+                    {getTauntText(taunt.tauntId)}
+                  </Text>
+                </View>
+              ))}
+              {visibleIncomingTaunts.length === 0 && (
+                <>
+                  <Text
+                    maxFontSizeMultiplier={1.2}
+                    style={[styles.receivedTauntName, { fontSize: gameLayout.unit(10) }]}
+                  >
+                    {opponentPlayer.name} punched your turn
+                  </Text>
+                  <Text
+                    maxFontSizeMultiplier={1.2}
+                    style={[
+                      styles.receivedTauntText,
+                      { fontSize: gameLayout.unit(17), lineHeight: gameLayout.unit(20) },
+                    ]}
+                  >
+                    You gonna take that?
+                  </Text>
+                </>
+              )}
+              {canReplyToPunch && (
+                <Pressable
+                  accessibilityHint="Opens a list of replies"
+                  accessibilityRole="button"
+                  onPress={openTauntPicker}
+                  style={({ pressed }) => [
+                    styles.receivedTauntReply,
+                    {
+                      borderRadius: gameLayout.unit(8),
+                      borderWidth: gameLayout.stroke(2),
+                      marginTop: gameLayout.unit(8),
+                      minHeight: gameLayout.unit(34),
+                    },
+                    pressed && styles.pressed,
+                  ]}
+                  testID="received-taunt-reply"
+                >
+                  <Text
+                    maxFontSizeMultiplier={1.2}
+                    style={[styles.receivedTauntReplyText, { fontSize: gameLayout.unit(13) }]}
+                  >
+                    FIRE BACK
+                  </Text>
+                </Pressable>
+              )}
               <Pressable
-                accessibilityLabel="Dismiss taunt"
+                accessibilityLabel={visibleIncomingTaunts.length > 0 ? 'Dismiss taunt' : 'Not now'}
                 accessibilityRole="button"
                 hitSlop={gameLayout.unit(8)}
-                onPress={dismissIncomingTaunt}
+                onPress={dismissTauntBubble}
                 style={({ pressed }) => [
                   styles.receivedTauntClose,
                   {
@@ -5106,45 +5227,13 @@ export function LocalGameScreen({
                       </View>
                     ) : (
                       !didIRageQuit && (
-                        <View style={{ gap: gameLayout.unit(6) }} testID="rage-quit-replies">
-                          <Text
-                            maxFontSizeMultiplier={1.2}
-                            style={[styles.rageQuitRepliesLabel, { fontSize: gameLayout.unit(11) }]}
-                          >
-                            SEND ONE INSULT
-                          </Text>
-                          <View style={[styles.rageQuitReplyOptions, { gap: gameLayout.unit(6) }]}>
-                            {rageQuitReplies.map((reply) => (
-                              <Pressable
-                                accessibilityLabel={`Send insult: ${reply.text}`}
-                                disabled={isSendingRageReply}
-                                key={reply.id}
-                                onPress={() => void handleRageQuitReply(reply.id)}
-                                style={({ pressed }) => [
-                                  styles.rageQuitReplyOption,
-                                  {
-                                    borderRadius: gameLayout.unit(8),
-                                    minHeight: Math.max(40, gameLayout.unit(40)),
-                                    paddingHorizontal: gameLayout.unit(6),
-                                  },
-                                  pressed && styles.pressed,
-                                  isSendingRageReply && styles.disabledButton,
-                                ]}
-                                testID={`rage-quit-reply-${reply.id}`}
-                              >
-                                <Text
-                                  adjustsFontSizeToFit
-                                  maxFontSizeMultiplier={1.2}
-                                  minimumFontScale={0.75}
-                                  numberOfLines={1}
-                                  style={[styles.rageQuitReplyText, { fontSize: gameLayout.unit(13) }]}
-                                >
-                                  {reply.text}
-                                </Text>
-                              </Pressable>
-                            ))}
-                          </View>
-                        </View>
+                        <RageQuitReplies
+                          game={game}
+                          isSending={isSendingRageReply}
+                          key={game.id}
+                          onSend={(replyId) => void handleRageQuitReply(replyId)}
+                          unit={gameLayout.unit}
+                        />
                       )
                     )}
                   </View>
@@ -5240,7 +5329,7 @@ export function LocalGameScreen({
                     />
                     <LastWord
                       buttonRef={partingShotButtonRef}
-                      canSend={Boolean(partingShotHand)}
+                      canSend={canSayLastWord}
                       home={homePlayer}
                       onOpenSheet={openPartingShotSheet}
                       opponentName={opponentPlayer.name}
@@ -5329,17 +5418,18 @@ export function LocalGameScreen({
                   viewerId={homePlayer.id}
                 />
               )}
-              {showRecap && partingShotHand && partingShotSheetGameId === game.id && (
+              {showRecap && canSayLastWord && partingShotSheetGameId === game.id && (
                 <PartingShotSheet
                   home={homePlayer}
                   failed={partingShotFailed}
                   isQueued={isPartingShotQueued}
                   isSending={isSendingPartingShot}
-                  key={game.id}
+                  key={`${game.id}:${partingShotDeal.isAnswer}`}
                   onClose={() => closePartingShotSheet()}
                   onSend={(lineId) => void handlePartingShot(lineId)}
                   opponentName={opponentPlayer.name}
-                  lines={partingShotHand}
+                  lines={partingShotDeal.hand}
+                  result={gameOverTitle}
                   shots={game.partingShots ?? []}
                   unit={gameLayout.unit}
                 />
@@ -6910,6 +7000,17 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     paddingRight: 20,
   },
+  receivedTauntReply: {
+    alignItems: 'center',
+    backgroundColor: '#B91510',
+    borderColor: '#210505',
+    justifyContent: 'center',
+  },
+  receivedTauntReplyText: {
+    color: '#FFF3C2',
+    fontFamily: gameFontExtraBold,
+    fontWeight: '800',
+  },
   receivedTauntClose: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -7808,34 +7909,6 @@ const styles = StyleSheet.create({
     color: '#8F3B10',
     fontFamily: gameFontExtraBold,
     textAlign: 'center',
-  },
-  rageQuitRepliesLabel: {
-    color: '#FFB000',
-    fontFamily: gameFontBlack,
-    fontWeight: '900',
-    letterSpacing: 1,
-    textAlign: 'center',
-  },
-  rageQuitReplyOptions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-  },
-  rageQuitReplyOption: {
-    alignItems: 'center',
-    backgroundColor: '#F12D22',
-    borderColor: '#FFB000',
-    borderWidth: 2,
-    flexBasis: '47%',
-    flexGrow: 1,
-    justifyContent: 'center',
-  },
-  rageQuitReplyText: {
-    color: '#FFD329',
-    fontFamily: gameFontBlack,
-    fontWeight: '900',
-    textShadowColor: '#050505',
-    textShadowOffset: { width: 1, height: 1 },
-    textShadowRadius: 0,
   },
   gameOverScoreBox: {
     alignItems: 'center',

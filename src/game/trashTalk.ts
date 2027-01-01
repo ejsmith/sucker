@@ -91,6 +91,7 @@ function describeTauntMoment(taunt: TrashTalkTaunt, turns: GameRecapTurn[]) {
   // whether the turn ended up punched.
   const box = categoryLabels[toScoreCategory(turn.category)];
   const landed = taunt.scenario ? taunt.scenario === 'punch-landed' : turn.status === 'punched';
+  if (taunt.scenario === 'punched') return `Round ${round} · after getting Sucker Punched`;
   const moment =
     turn.player_id !== taunt.actorId
       ? landed

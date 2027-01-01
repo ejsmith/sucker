@@ -16,6 +16,7 @@ import {
   expireCounterPunch,
   getSuckerPunchCost,
   getSuckerPunchKind,
+  isReplayUntouched,
   getWinnerId,
   hasExtraSuckerBonus,
   type Dice,
@@ -1664,7 +1665,16 @@ async function sendTaunt(
     gameState.rollNumber === 0;
   const isPostPunchOpportunity =
     opportunity?.source === 'punch' && game.status === 'active' && gameState.rollNumber === 0;
-  if (turn.game_id !== gameId || !opportunity || (!isPostTurnOpportunity && !isPostPunchOpportunity)) {
+  const isPunchedOpportunity =
+    opportunity?.source === 'punched' &&
+    game.status === 'active' &&
+    game.current_player_id === actorId &&
+    isReplayUntouched(gameState);
+  if (
+    turn.game_id !== gameId ||
+    !opportunity ||
+    (!isPostTurnOpportunity && !isPostPunchOpportunity && !isPunchedOpportunity)
+  ) {
     throw new Error('You can only taunt after finishing your own turn.');
   }
   if (!isTauntAvailableForScenario(tauntId, opportunity.scenario)) {
@@ -1695,7 +1705,7 @@ async function sendTaunt(
 
 type TauntOpportunity = {
   scenario: TauntScenario;
-  source: 'punch' | 'turn';
+  source: 'punch' | 'punched' | 'turn';
 };
 
 async function loadTauntOpportunity(
@@ -1704,6 +1714,10 @@ async function loadTauntOpportunity(
   actorId: string,
   turn: TurnRow,
 ): Promise<TauntOpportunity | null> {
+  if (turn.player_id === actorId && turn.status === 'punched') {
+    return { scenario: 'punched', source: 'punched' };
+  }
+
   const { data, error } = await admin
     .from('turn_actions')
     .select('action_type, payload')

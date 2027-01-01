@@ -485,6 +485,7 @@ export function PartingShotSheet({
   onClose,
   onSend,
   opponentName,
+  result,
   shots,
   unit,
 }: {
@@ -497,6 +498,8 @@ export function PartingShotSheet({
   onClose: () => void;
   onSend: (lineId: PartingShotLineId) => void;
   opponentName: string;
+  // How the game ended, e.g. "You won by 4!", since the sheet covers the score.
+  result: string;
   shots: PartingShot[];
   unit: Unit;
 }) {
@@ -558,7 +561,7 @@ export function PartingShotSheet({
           {title}
         </Text>
         <Text maxFontSizeMultiplier={maxFontSizeMultiplier} style={[styles.quiet, { fontSize: small(unit, 12) }]}>
-          One shot. No take-backs.
+          {result} One shot. No take-backs.
         </Text>
         {opponentShot && <ShotBubble by={opponentName} mine={false} shot={opponentShot} unit={unit} />}
         <View accessibilityLabel="Lines" accessibilityRole="radiogroup" style={{ gap: unit(6) }}>

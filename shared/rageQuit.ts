@@ -2,16 +2,112 @@
 // wins, and the quitter is publicly salted for a day, one shaker per quit.
 
 // The player who got quit on may send one of these. The quitter gets no say.
-export const rageQuitReplies = [
-  { id: 'bye-sucker', text: 'Bye, Sucker!' },
-  { id: 'need-tissue', text: 'Need a tissue?' },
-  { id: 'taste-salt', text: 'I can taste the salt.' },
-  { id: 'crybaby', text: 'Crybaby.' },
-  { id: 'chicken', text: 'Bawk bawk bawk.' },
-  { id: 'cry-in-car', text: 'Go cry in the car.' },
-] as const;
+//
+// Each group lists the facts that must all be true before its lines are dealt.
+// "They" is the quitter, who reads the line. src/game/lineFacts.ts works the
+// facts out from the game as they left it. Keep lines to 24 characters, so two
+// fit side by side, and never remove an id: old games still show it.
+export type RageQuitReplyFact =
+  | 'they-were-ahead'
+  // Behind by 60 or more.
+  | 'they-were-way-behind'
+  // 5 or more tokens unspent, or none.
+  | 'they-had-tokens'
+  | 'they-were-broke'
+  // Neither player got past their first box, and the quitter filled none.
+  | 'they-barely-started'
+  // At most two boxes to go.
+  | 'they-were-nearly-done';
 
-export type RageQuitReplyId = (typeof rageQuitReplies)[number]['id'];
+type LineGroup = { when: readonly RageQuitReplyFact[]; lines: Readonly<Record<string, string>> };
+
+const replyGroups = [
+  {
+    when: [],
+    lines: {
+      'bye-sucker': 'Bye, Sucker!',
+      'need-tissue': 'Need a tissue?',
+      'taste-salt': 'I can taste the salt.',
+      crybaby: 'Crybaby.',
+      chicken: 'Bawk bawk bawk.',
+      'cry-in-car': 'Go cry in the car.',
+      'something-i-did': 'Was it something I did?',
+      'pick-up-your-dice': 'Pick up your dice.',
+      'needs-a-nap': 'Somebody needs a nap.',
+      'use-your-words': 'Use your words.',
+      'so-mature': 'Wow. So mature.',
+      'thanks-for-the-win': 'Thanks for the win!',
+      'hug-it-out': 'Hug it out?',
+      'table-had-a-family': 'That table had a family.',
+      'dice-hurt-you': 'Did the dice hurt you?',
+      'ten-out-of-ten-tantrum': '10/10 tantrum.',
+      'tables-fault': 'Sure. Blame the table.',
+      'rage-suits-you': 'Rage looks good on you.',
+      'dont-slam-the-door': "Don't slam the door.",
+      'and-stay-out': 'And stay out!',
+      'flip-it-back': 'Flip it back, please.',
+      'dramatic-loved-it': 'Dramatic. I loved it.',
+      'your-loss-literally': 'Your loss. Literally.',
+      'nice-throw': 'Nice throw, though.',
+      'breathe-in-out-lose': 'Breathe. In. Out. Lose.',
+      'big-feelings': 'Big feelings, huh?',
+      'want-your-blankie': 'Want your blankie?',
+    },
+  },
+  {
+    when: ['they-were-ahead'],
+    lines: {
+      'you-were-winning': 'You were WINNING.',
+      'lost-to-yourself': 'You lost to yourself.',
+    },
+  },
+  {
+    when: ['they-were-way-behind'],
+    lines: {
+      'id-quit-too': "I'd quit too.",
+      'saw-the-score': 'You saw the score, huh?',
+      'mercy-accepted': 'Surrender accepted.',
+    },
+  },
+  {
+    when: ['they-had-tokens'],
+    lines: {
+      'left-tokens-behind': 'You left your tokens.',
+      'tokens-cant-buy-calm': "Tokens can't buy calm.",
+    },
+  },
+  {
+    when: ['they-were-broke'],
+    lines: {
+      'no-tokens-no-chill': 'No tokens. No chill.',
+      'broke-then-broke-it': 'Broke, then broke it.',
+    },
+  },
+  {
+    when: ['they-barely-started'],
+    lines: {
+      'didnt-even-play': "We'd barely started!",
+      'cold-feet-socks': 'Cold feet? Buy socks.',
+      'quit-on-turn-one': 'Quit on turn one. Wow.',
+    },
+  },
+  {
+    when: ['they-were-nearly-done'],
+    lines: {
+      'almost-done': 'You were almost done!',
+      'missed-the-ending': 'You missed the ending.',
+    },
+  },
+] as const satisfies readonly LineGroup[];
+
+type KeysOf<Lines> = Lines extends unknown ? keyof Lines : never;
+
+export type RageQuitReplyId = KeysOf<(typeof replyGroups)[number]['lines']>;
+export type RageQuitReply = { id: RageQuitReplyId; text: string; when: readonly RageQuitReplyFact[] };
+
+export const rageQuitReplies: readonly RageQuitReply[] = (replyGroups as readonly LineGroup[]).flatMap(
+  ({ lines, when }) => Object.entries(lines).map(([id, text]) => ({ id: id as RageQuitReplyId, text, when })),
+);
 
 export const rageQuitSaltDurationMs = 24 * 60 * 60 * 1_000;
 

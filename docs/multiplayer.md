@@ -153,6 +153,10 @@ End-game recap (`20261207120000_add_end_game_recap.sql`, `20261207130000_add_wro
 
 The 2-token Mulligan needs no migration: deploy `game-action` first, then the client. In the other order, a player with exactly 2 tokens is offered a Mulligan the old function refuses. Older binaries show 3 and need 3 tokens to use it, but are charged 2.
 
+New canned lines (taunts, last words, Rage Quit replies) need `game-action` before the client: the function turns down line ids it doesn't know. Older clients keep working because no id is ever removed.
+
+Replies to a landed Sucker Punch (`20261231120000_allow_punch_replies.sql`) go out as migration, then `game-action`, then the client. The migration gives a punched player's reply its own slot beside their taunt on that turn, and the previous function works with it. A new client on the old function shows FIRE BACK but gets an error when the reply is sent.
+
 ## Multiplayer Validation
 
 Fast local gate for ordinary changes:
