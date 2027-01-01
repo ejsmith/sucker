@@ -28,14 +28,23 @@ function deferred() {
 }
 
 async function setup(page: Page, signedIn = true) {
-  // Simulated network failures produce SDK logs in Metro's development toast.
-  // Dismiss only those expected logs, leaving app dialogs and other errors visible.
-  // Another retry can replace a dismissed toast immediately, so let Playwright
-  // invoke the handler again instead of waiting for all network logs to disappear.
-  const networkToast = page.locator('#error-toast [role="button"]').filter({
-    hasText: /Failed to fetch|Load failed|NetworkError/,
+  // Simulated network failures produce SDK logs in Metro's development toast. It
+  // covers the bottom buttons, and a retry can raise it in the middle of a tap,
+  // so hide it before it is ever painted. Other errors stay visible.
+  await page.addInitScript(() => {
+    new MutationObserver((_, pageObserver) => {
+      const toast = document.getElementById('error-toast');
+      const content = toast?.shadowRoot;
+      if (!toast || !content) return;
+      pageObserver.disconnect();
+      const hideExpected = () => {
+        const isExpected = /Failed to fetch|Load failed|NetworkError/.test(content.textContent ?? '');
+        toast.style.display = isExpected ? 'none' : '';
+      };
+      new MutationObserver(hideExpected).observe(content, { characterData: true, childList: true, subtree: true });
+      hideExpected();
+    }).observe(document, { childList: true, subtree: true });
   });
-  await page.addLocatorHandler(networkToast, () => networkToast.locator('button').click(), { noWaitAfter: true });
   const expiresAt = Math.floor(Date.now() / 1000) + 3600;
   const accessToken =
     [
