@@ -11,19 +11,24 @@ export async function getComputerStats() {
     return null;
   }
 
+  // Signed-out players have no saved stats. getUser treats that as an error; getSession does not.
   const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
+    data: { session },
+    error: sessionError,
+  } = await supabase.auth.getSession();
 
-  if (userError) {
-    throw userError;
+  if (sessionError) {
+    throw sessionError;
   }
-  if (!user) {
+  if (!session) {
     return null;
   }
 
-  const { data, error } = await supabase.from('computer_stats').select('*').eq('profile_id', user.id).maybeSingle();
+  const { data, error } = await supabase
+    .from('computer_stats')
+    .select('*')
+    .eq('profile_id', session.user.id)
+    .maybeSingle();
   if (error) {
     throw error;
   }

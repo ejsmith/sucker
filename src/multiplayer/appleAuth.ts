@@ -1,7 +1,7 @@
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
-import { reportError } from '../monitoring/exceptionless';
+import { markErrorReported, reportError } from '../monitoring/exceptionless';
 import { isMultiplayerConfigured, supabase } from './supabase';
 import { hasAppleIdentity } from './appleIdentity';
 
@@ -41,7 +41,15 @@ export async function authenticateWithApple(action: AppleAuthAction = 'signIn') 
     if (error && typeof error === 'object' && 'code' in error && error.code === 'ERR_REQUEST_CANCELED') {
       return null;
     }
-    throw error;
+    // Apple's own text is developer wording. Report it, and show the player what to do next.
+    void reportError(error, { Operation: 'Continue with Apple' });
+    throw markErrorReported(
+      new Error(
+        action === 'link'
+          ? "Apple couldn't be connected. Please try again."
+          : "Apple sign-in didn't work. Try again or use email.",
+      ),
+    );
   }
 
   if (!credential.identityToken) {
