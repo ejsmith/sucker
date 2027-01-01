@@ -1001,6 +1001,8 @@ export function RemoteGameScreen({
       void Promise.all([getGame(gameId), getRecentRemoteTaunts(gameId, profileId)])
         .then(([nextGame, recentTaunts]) => {
           refreshRemoteGameRef.current?.invalidate();
+          // A poll can finish late, after another read found the game removed.
+          setRemovedGameId(null);
           setRemoteGame(nextGame);
           setRemoteTaunts((current) => mergeTaunts(current, recentTaunts));
           if (profileIdRef.current) {
